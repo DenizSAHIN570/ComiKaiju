@@ -14,7 +14,6 @@
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
 	import { logger } from '#lib/services/logger.ts';
 
-	const UI_HIDE_DELAY = 2200;
 	const NARROW_READER = '(max-width: 1050px)';
 	const MAX_ZOOM = 5;
 	const MIN_ZOOM = 0.01;
@@ -29,7 +28,6 @@
 	let viewOptionsOpen = false;
 	let toolbar: HTMLElement;
 	let viewToggle: HTMLButtonElement;
-	let hideUiTimer: ReturnType<typeof setTimeout> | null = null;
 	let canvasViewerRef: CanvasViewer;
 	let scrollViewerRef: ScrollViewer;
 
@@ -54,48 +52,31 @@
 		}
 	}
 
-	// Scroll mode keeps UI always visible
-	$: if ($viewSettings.readingMode === 'vertical') {
-		isUiVisible = true;
-		clearHideTimer();
-	}
-
-	function clearHideTimer() {
-		if (hideUiTimer) {
-			clearTimeout(hideUiTimer);
-			hideUiTimer = null;
-		}
-	}
-
 	function toolbarHasFocus() {
 		return toolbar?.contains(document.activeElement);
 	}
 
-	function showUi(autoHide: boolean) {
+	// isUiVisible is the single owner of toolbar visibility. Viewers never show
+	// it on press: the middle tap zone toggles it, side taps and page keys hide
+	// it (except on narrow screens or while the toolbar is in use).
+	function showUi() {
 		isUiVisible = true;
-		clearHideTimer();
-		if (
-			autoHide &&
-			!narrowReader &&
-			!toolbarHasFocus() &&
-			$viewSettings.readingMode === 'horizontal'
-		) {
-			hideUiTimer = setTimeout(() => hideUi(), UI_HIDE_DELAY);
-		}
 	}
 
 	function hideUi(force = false) {
-		if ($viewSettings.readingMode === 'vertical') return;
 		if (!force && (narrowReader || toolbarHasFocus() || viewOptionsOpen)) return;
-		clearHideTimer();
 		viewOptionsOpen = false;
 		isUiVisible = false;
+	}
+
+	function toggleUi() {
+		if (isUiVisible) hideUi(true);
+		else showUi();
 	}
 
 	function handleToolbarFocusOut(event: FocusEvent) {
 		if (event.relatedTarget instanceof Node && toolbar.contains(event.relatedTarget)) return;
 		viewOptionsOpen = false;
-		showUi(true);
 	}
 
 	function handleToolbarKey(event: KeyboardEvent) {
@@ -218,7 +199,7 @@
 		function updateViewport() {
 			narrowReader = narrow.matches;
 			viewOptionsOpen = false;
-			showUi(true);
+			showUi();
 		}
 		updateViewport();
 		narrow.addEventListener('change', updateViewport);
@@ -230,14 +211,13 @@
 			narrow.removeEventListener('change', updateViewport);
 			window.removeEventListener('filter-editor-toggle', handleEditorToggle);
 			window.removeEventListener('apply-filter', handleApplyFilterEvent);
-			clearHideTimer();
 		};
 	});
 </script>
 
 <svelte:window on:keydown={handleToolbarKey} />
 
-<div class="reader-shell" class:scroll-mode={$viewSettings.readingMode === 'vertical'}>
+<div class="reader-shell">
 	<FilterButton
 		activeConfig={customFilterConfig}
 		customFilters={$customFilterStore}
@@ -263,7 +243,7 @@
 		bind:this={toolbar}
 		role="group"
 		aria-label="Reader controls"
-		on:focusin={() => showUi(false)}
+		on:focusin={showUi}
 		on:focusout={handleToolbarFocusOut}
 	>
 		<div class="reader-heading">
@@ -356,9 +336,7 @@
 						</button>
 					</div>
 				</div>
-				{#if $viewSettings.readingMode === 'horizontal'}
-					<p class="view-tip">Tap the center of the page to hide or show the toolbar.</p>
-				{/if}
+				<p class="view-tip">Tap the center of the page to hide or show the toolbar.</p>
 			</div>
 
 			<button
@@ -378,7 +356,8 @@
 			bind:this={scrollViewerRef}
 			{comic}
 			{onExtractPage}
-			onShowUi={showUi}
+			onToggleUi={toggleUi}
+			onHideUi={hideUi}
 			{customFilterConfig}
 		/>
 	{:else}
@@ -387,7 +366,7 @@
 			{comic}
 			{onExtractPage}
 			{isUiVisible}
-			onShowUi={showUi}
+			onToggleUi={toggleUi}
 			onHideUi={hideUi}
 			{customFilterConfig}
 		/>
@@ -403,16 +382,6 @@
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		overflow: hidden;
-	}
-
-	.scroll-mode {
-		display: grid;
-		grid-template-rows: auto minmax(0, 1fr);
-	}
-
-	.scroll-mode .overlay-top {
-		position: relative;
-		inset: auto;
 	}
 
 	.overlay-top {

@@ -18,7 +18,7 @@
 	export let comic: ComicBook;
 	export let onExtractPage: (index: number) => Promise<Blob>;
 	export let isUiVisible: boolean;
-	export let onShowUi: (autoHide: boolean) => void;
+	export let onToggleUi: () => void;
 	export let onHideUi: (force?: boolean) => void;
 
 	let canvas: HTMLCanvasElement;
@@ -45,6 +45,10 @@
 	let lastPointerY = 0;
 
 	let ignoreNextTap = false;
+	// Where the current press started; moving past TAP_MOVE_THRESHOLD makes it a drag.
+	const TAP_MOVE_THRESHOLD = 6;
+	let pressStartX = 0;
+	let pressStartY = 0;
 
 	// Internal pointer bookkeeping for pinch handling — never read reactively, so
 	// a plain Map is intentional (no need for svelte/reactivity's SvelteMap).
@@ -106,8 +110,6 @@
 		canvas.addEventListener('pointerup', handlePointerUp);
 		canvas.addEventListener('pointercancel', handlePointerUp);
 		canvas.addEventListener('wheel', handleWheel, { passive: false });
-
-		onShowUi(true);
 	});
 
 	onDestroy(() => {
@@ -243,9 +245,9 @@
 		isDragging = true;
 		lastPointerX = event.clientX;
 		lastPointerY = event.clientY;
+		pressStartX = event.clientX;
+		pressStartY = event.clientY;
 		ignoreNextTap = false;
-
-		onShowUi(true);
 	}
 
 	function handlePointerMove(event: PointerEvent) {
@@ -264,7 +266,7 @@
 		const deltaX = event.clientX - lastPointerX;
 		const deltaY = event.clientY - lastPointerY;
 
-		if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) {
+		if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > TAP_MOVE_THRESHOLD) {
 			ignoreNextTap = true;
 		}
 
@@ -297,7 +299,6 @@
 
 	function handleWheel(event: WheelEvent) {
 		event.preventDefault();
-		onShowUi(true);
 
 		if (event.ctrlKey || event.metaKey) {
 			const factor = event.deltaY > 0 ? 0.9 : 1.1;
@@ -340,19 +341,14 @@
 			return;
 		}
 
-		toggleUi();
-	}
-
-	function toggleUi() {
-		if (isUiVisible) onHideUi(true);
-		else onShowUi(false);
+		onToggleUi();
 	}
 
 	function handleContentKey(event: KeyboardEvent) {
 		if (shouldIgnoreReaderShortcut(event)) return;
 		if (event.key !== 'Enter' && event.key !== ' ') return;
 		event.preventDefault();
-		if (!event.repeat) toggleUi();
+		if (!event.repeat) onToggleUi();
 	}
 
 	function goToPreviousPage() {
