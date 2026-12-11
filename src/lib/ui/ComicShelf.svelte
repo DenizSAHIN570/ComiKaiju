@@ -137,43 +137,43 @@
 					index={i + 1}
 				/>
 			</div>
-			{#if isOpen}
-				<div class="info">
-					<div class="k">{kicker}</div>
-					<h4 {title}>{title}</h4>
-					<div class="meta">
-						<div class="row">
-							<span class="lab">Pages</span><span class="val">{total ?? '—'}</span>
-						</div>
-						<div class="row">
-							<span class="lab">Size</span><span class="val">{formatSize(comic.size)}</span>
-						</div>
-						<div class="row">
-							<span class="lab">Format</span><span class="val">{extension(comic.name)}</span>
-						</div>
-						<div class="row">
-							<span class="lab">Added</span><span class="val">{formatDate(comic.updatedAt)}</span>
-						</div>
+			<div class="info" inert={!isOpen}>
+				<div class="k">{kicker}</div>
+				<h4 {title}>{title}</h4>
+				<div class="meta">
+					<div class="row">
+						<span class="lab">Pages</span><span class="val">{total ?? '—'}</span>
 					</div>
-					<div class="prog"><i style="width:{progressPercent(current, total, lastRead)}%"></i></div>
-					<div class="pcap">{progressCaption(current, total, lastRead)}</div>
-					<div class="actions">
-						<button
-							type="button"
-							class="btn btn-primary read"
-							onclick={(e) => {
-								e.stopPropagation();
-								onopen?.(comic.id);
-							}}
-						>
-							Read →
-						</button>
-						{#if actions.length}
-							<ActionMenu variant="outline" {actions} />
-						{/if}
+					<div class="row">
+						<span class="lab">Size</span><span class="val">{formatSize(comic.size)}</span>
+					</div>
+					<div class="row">
+						<span class="lab">Format</span><span class="val">{extension(comic.name)}</span>
+					</div>
+					<div class="row">
+						<span class="lab">Added</span><span class="val">{formatDate(comic.updatedAt)}</span>
 					</div>
 				</div>
-			{/if}
+				<div class="prog"><i style="width:{progressPercent(current, total, lastRead)}%"></i></div>
+				<div class="pcap">{progressCaption(current, total, lastRead)}</div>
+				<div class="actions">
+					<button
+						type="button"
+						class="btn btn-primary read"
+						onclick={(e) => {
+							e.stopPropagation();
+							onopen?.(comic.id);
+						}}
+					>
+						Read →
+					</button>
+					{#if actions.length}
+						{#key isOpen}
+							<ActionMenu variant="outline" {actions} />
+						{/key}
+					{/if}
+				</div>
+			</div>
 		</div>
 	{/each}
 </div>
@@ -181,11 +181,15 @@
 <style>
 	.shelf {
 		display: flex;
+		container-type: inline-size;
 		gap: 5px;
 		padding: 30px clamp(12px, 4vw, 30px);
 	}
 
 	.spine {
+		--expanded-width: min(490px, 90cqw);
+		--expanded-art-width: min(240px, calc(var(--expanded-width) * 0.49));
+
 		/* Closed spines are exactly one cover wide and never grow past it, so there
        is no transparent, still-hoverable dead zone beside the art. They shrink
        (cropping the cover) only when the row is too crowded to fit them all.
@@ -210,11 +214,11 @@
 	}
 
 	.spine.open {
-		flex: 0 0 min(490px, 90%);
+		flex: 0 0 var(--expanded-width);
 	}
 
 	.spine.open:only-child {
-		flex-basis: min(490px, 100%);
+		--expanded-width: min(490px, 100cqw);
 	}
 
 	.art {
@@ -225,7 +229,7 @@
 	}
 
 	.open .art {
-		width: min(240px, 49%);
+		width: var(--expanded-art-width);
 	}
 
 	.num {
@@ -247,13 +251,20 @@
 	}
 
 	.info {
-		flex: 1;
-		min-width: 0;
+		/* Size every panel at its expanded width, so the tallest one sets the
+		   shelf height even when a different spine is open. */
+		flex: none;
+		box-sizing: border-box;
+		width: calc(var(--expanded-width) - var(--expanded-art-width));
 		background: var(--color-bg-surface);
 		border-left: 1px solid var(--color-border);
 		padding: 16px clamp(10px, 3vw, 20px);
 		display: flex;
 		flex-direction: column;
+	}
+
+	.spine:not(.open) .info {
+		visibility: hidden;
 	}
 
 	.info .k {
