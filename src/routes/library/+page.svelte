@@ -16,11 +16,14 @@
 		type LinkedFolder
 	} from '#lib/services/directoryService.ts';
 	import { calculateHash } from '#lib/utils/hash.ts';
-	import { formatBytes } from '#lib/utils/format.ts';
+	import { formatBytes, titleFromFileName } from '#lib/utils/format.ts';
 	import AppBar from '#lib/ui/AppBar.svelte';
 	import SiteFooter from '#lib/ui/SiteFooter.svelte';
 	import AddSheet from '#lib/ui/AddSheet.svelte';
 	import CoverCard from '#lib/ui/CoverCard.svelte';
+	import RenameDialog from '#lib/ui/RenameDialog.svelte';
+	import type { MenuAction } from '#lib/ui/ActionMenu.svelte';
+	import { downloadFile } from '#lib/utils/download.ts';
 
 	type LibraryComic = FileSystemItem & { metadata?: ComicBook };
 	type FolderStatus = 'loading' | 'ready' | 'needsAccess' | 'error';
@@ -28,6 +31,7 @@
 
 	let items = $state<LibraryComic[]>([]);
 	let loading = $state(true);
+	let renaming = $state<LibraryComic | null>(null);
 	let addOpen = $state(false);
 	let sort = $state<'recent' | 'name' | 'size'>('recent');
 	const libraryFragment = $derived(page.state.libraryFragment ?? page.url.hash);
@@ -321,7 +325,7 @@
 				comic = await comicStorage.getOrCreateComicMetadata({
 					id,
 					contentHash,
-					title: stripExt(file.name),
+					title: titleFromFileName(file.name),
 					filename: file.name,
 					pages,
 					currentPage: 0,
@@ -337,7 +341,10 @@
 					lastModified: source.lastModified
 				}
 			});
-			setComic({ ...comic, filename: file.name, title: stripExt(file.name), contentHash }, source);
+			setComic(
+				{ ...comic, filename: file.name, title: titleFromFileName(file.name), contentHash },
+				source
+			);
 			await goto(resolve('/reader'), { state: { readerLibraryFragment: libraryFragment } });
 		} catch (error) {
 			logger.error('Library', 'Failed to open linked comic', error);
@@ -391,6 +398,40 @@
 		}
 	}
 
+	async function renameItem(item: LibraryComic, title: string) {
+		try {
+			await comicStorage.renameComic(item.id, title);
+			await loadLibrary();
+		} catch (error) {
+			logger.error('Library', 'Failed to rename comic', error);
+			setError('Failed to rename comic', 'error');
+		} finally {
+			renaming = null;
+		}
+	}
+
+	async function downloadItem(item: FileSystemItem) {
+		try {
+			const file = await comicStorage.getFile(item.id);
+			if (!file) {
+				setError('This comic’s file is missing from storage.', 'error');
+				return;
+			}
+			downloadFile(file);
+		} catch (error) {
+			logger.error('Library', 'Failed to download comic', error);
+			setError('Failed to download comic', 'error');
+		}
+	}
+
+	function itemActions(item: LibraryComic): MenuAction[] {
+		return [
+			{ label: 'Rename', onselect: () => (renaming = item) },
+			{ label: 'Download', onselect: () => void downloadItem(item) },
+			{ label: 'Delete', danger: true, onselect: () => void deleteItem(item) }
+		];
+	}
+
 	async function exportProgress() {
 		backupBusy = true;
 		backupMessage = '';
@@ -442,10 +483,6 @@
 			input.value = '';
 			backupBusy = false;
 		}
-	}
-
-	function stripExt(name: string) {
-		return name.replace(/\.(cbz|zip|cbr|rar)$/i, '');
 	}
 
 	function itemMeta(item: LibraryComic) {
@@ -595,7 +632,7 @@
 					{#each visibleFolder.files.slice(0, visibleLinkedLimit) as file (file.path)}
 						{@const details = covers.get(file.path) ?? file}
 						<CoverCard
-							title={stripExt(file.name)}
+							title={titleFromFileName(file.name)}
 							thumbnail={details.thumbnail}
 							meta={(query || !folderPath) && file.path.includes('/')
 								? file.path.slice(0, file.path.lastIndexOf('/'))
@@ -651,13 +688,13 @@
 		<div class="libgrid">
 			{#each sortedItems as item, i (item.id)}
 				<CoverCard
-					title={item.metadata?.title ?? stripExt(item.name)}
+					title={item.metadata?.title ?? titleFromFileName(item.name)}
 					thumbnail={item.thumbnail}
 					index={i + 1}
 					meta={itemMeta(item)}
 					progress={itemProgress(item)}
 					onopen={() => openComic(item)}
-					ondelete={() => deleteItem(item)}
+					actions={itemActions(item)}
 				/>
 			{/each}
 		</div>
@@ -693,6 +730,15 @@
 </details>
 
 <SiteFooter />
+
+{#if renaming}
+	{@const target = renaming}
+	<RenameDialog
+		currentTitle={target.metadata?.title ?? titleFromFileName(target.name)}
+		onConfirm={(title) => renameItem(target, title)}
+		onCancel={() => (renaming = null)}
+	/>
+{/if}
 
 <AddSheet
 	open={addOpen}
