@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import AppMenu from "$lib/ui/AppMenu.svelte";
-  import Logo from "$lib/ui/Logo.svelte";
+  import AppMenu from "#lib/ui/AppMenu.svelte";
+  import Logo from "#lib/ui/Logo.svelte";
 
   let {
     active = "home",

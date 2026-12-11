@@ -1,5 +1,5 @@
 <script lang="ts">
-  import CoverArt from "$lib/ui/CoverArt.svelte";
+  import CoverArt from "#lib/ui/CoverArt.svelte";
 
   let {
     title,

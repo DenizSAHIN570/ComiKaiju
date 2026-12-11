@@ -1,4 +1,4 @@
-import { canonicalUrl } from "$lib/seo/site";
+import { canonicalUrl } from "#lib/seo/site.ts";
 import type { RequestHandler } from "./$types";
 
 export const prerender = true;

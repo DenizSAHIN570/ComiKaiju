@@ -1,18 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { currentPageIndex, viewSettings } from '../store/session.js';
-  import { readerSettings, type FitMode } from '$lib/reader/readerSettings';
-  import { getPageRange, getPageTurn, type PageLayout } from '$lib/reader/pageLayout';
+  import { readerSettings, type FitMode } from '#lib/reader/readerSettings.ts';
+  import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
   import type { ComicBook } from '../../types/comic.js';
   import FilterButton from './FilterButton.svelte';
   import FilterEditor from './FilterEditor.svelte';
   import CanvasViewer from './CanvasViewer.svelte';
   import ScrollViewer from './ScrollViewer.svelte';
-  import { premadeFilters, customFilterStore } from '$lib/store/filterStore';
-  import type { FilterConfig } from '$lib/store/filterStore';
-  import { configValidator } from '$lib/services/configValidator';
-  import { comicStorage } from '$lib/storage/comicStorage';
-  import { logger } from '$lib/services/logger';
+  import { premadeFilters, customFilterStore } from '#lib/store/filterStore.ts';
+  import type { FilterConfig } from '#lib/store/filterStore.ts';
+  import { configValidator } from '#lib/services/configValidator.ts';
+  import { comicStorage } from '#lib/storage/comicStorage.ts';
+  import { logger } from '#lib/services/logger.ts';
 
   const UI_HIDE_DELAY = 2200;
   const NARROW_READER = '(max-width: 1050px)';

@@ -2,12 +2,12 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { get } from 'svelte/store';
 	import { currentPageIndex, viewSettings } from '../store/session.js';
-	import type { FilterConfig } from '$lib/store/filterStore';
+	import type { FilterConfig } from '#lib/store/filterStore.ts';
 	import type { ComicBook } from '../../types/comic.js';
-	import { FilterEngine } from '$lib/services/filterEngine.js';
-	import { logger } from '$lib/services/logger';
-	import { shouldIgnoreReaderShortcut } from '$lib/reader/readerKeyboard';
-	import { getPageRange, getPageTurn, type PageLayout } from '$lib/reader/pageLayout';
+	import { FilterEngine } from '#lib/services/filterEngine.ts';
+	import { logger } from '#lib/services/logger.ts';
+	import { shouldIgnoreReaderShortcut } from '#lib/reader/readerKeyboard.ts';
+	import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
 
 	const filterEngine = new FilterEngine();
 
@@ -32,7 +32,6 @@
 	let mounted = false;
 	let pageRequest = 0;
 	// Request-owned object URLs, released when decoded or superseded.
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const pendingImageUrls = new Set<string>();
 
 	let isImageLoading = false;
@@ -49,7 +48,6 @@
 
 	// Internal pointer bookkeeping for pinch handling — never read reactively, so
 	// a plain Map is intentional (no need for svelte/reactivity's SvelteMap).
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const activePointers = new Map<number, { x: number; y: number }>();
 	let isPinching = false;
 	let pinchStartDistance = 0;

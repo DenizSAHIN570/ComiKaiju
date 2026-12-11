@@ -3,15 +3,15 @@ import { resolve } from "$app/paths";
 import { writable } from "svelte/store";
 import ArchiveManager, {
   detectArchiveType,
-} from "$lib/archive/archiveManager.js";
-import { comicStorage } from "$lib/storage/comicStorage.js";
+} from "#lib/archive/archiveManager.ts";
+import { comicStorage } from "#lib/storage/comicStorage.ts";
 import {
   setComic,
   setLoading,
   setError,
   clearError,
   setDownloadProgress,
-} from "$lib/store/session.js";
+} from "#lib/store/session.ts";
 import { logger } from "./logger.js";
 import type { ComicBook, FileSystemItem } from "../../types/comic.js";
 

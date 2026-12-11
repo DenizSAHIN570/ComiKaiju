@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { comicStorage } from "$lib/storage/comicStorage";
-  import { logger } from "$lib/services/logger";
+  import { comicStorage } from "#lib/storage/comicStorage.ts";
+  import { logger } from "#lib/services/logger.ts";
 
   // Real covers come from Open Library. `?default=false` makes a missing cover
   // return 404 (instead of a 1px blank served as 200), so failures are real

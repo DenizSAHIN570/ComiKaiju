@@ -1,28 +1,28 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import AppBar from '$lib/ui/AppBar.svelte';
-	import SiteFooter from '$lib/ui/SiteFooter.svelte';
-	import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from '$lib/theme/themeStore';
-	import { themeValidator } from '$lib/theme/themeValidator';
+	import AppBar from '#lib/ui/AppBar.svelte';
+	import SiteFooter from '#lib/ui/SiteFooter.svelte';
+	import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from '#lib/theme/themeStore.ts';
+	import { themeValidator } from '#lib/theme/themeValidator.ts';
 	import {
 		FONT_STACKS,
 		type Theme,
 		type ThemeMode,
 		type Palette,
 		type FontId
-	} from '$lib/theme/themeSchema';
-	import FilterEditor from '$lib/ui/FilterEditor.svelte';
+	} from '#lib/theme/themeSchema.ts';
+	import FilterEditor from '#lib/ui/FilterEditor.svelte';
 	import {
 		customFilterStore,
 		premadeFilters,
 		type FilterConfig
-	} from '$lib/store/filterStore';
-	import { readerSettings, type FitMode } from '$lib/reader/readerSettings';
-	import { comicStorage } from '$lib/storage/comicStorage';
-	import { directoryService } from '$lib/services/directoryService';
-	import { logger } from '$lib/services/logger';
-	import { formatBytes } from '$lib/utils/format';
+	} from '#lib/store/filterStore.ts';
+	import { readerSettings, type FitMode } from '#lib/reader/readerSettings.ts';
+	import { comicStorage } from '#lib/storage/comicStorage.ts';
+	import { directoryService } from '#lib/services/directoryService.ts';
+	import { logger } from '#lib/services/logger.ts';
+	import { formatBytes } from '#lib/utils/format.ts';
 
 	type Section = 'themes' | 'reader' | 'filters';
 	let section = $state<Section>('themes');

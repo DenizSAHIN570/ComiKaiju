@@ -1,6 +1,6 @@
 import { writable } from "svelte/store";
 import type { ComicBook } from "../../types/comic.js";
-import type { PageLayout } from "$lib/reader/pageLayout";
+import type { PageLayout } from "#lib/reader/pageLayout.ts";
 
 // Current comic book being viewed
 export const currentComic = writable<ComicBook | null>(null);

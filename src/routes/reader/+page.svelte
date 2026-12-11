@@ -4,13 +4,13 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
-	import { currentComic, currentFile, currentPageIndex } from '$lib/store/session.js';
-	import ArchiveManager from '$lib/archive/archiveManager.js';
-	import ReaderShell from '$lib/ui/ReaderShell.svelte';
-	import { comicStorage } from '$lib/storage/comicStorage.js';
-	import { logger } from '$lib/services/logger';
-	import { createThumbnail } from '$lib/services/comicProcessor';
-	import { calculateHash } from '$lib/utils/hash';
+	import { currentComic, currentFile, currentPageIndex } from '#lib/store/session.ts';
+	import ArchiveManager from '#lib/archive/archiveManager.ts';
+	import ReaderShell from '#lib/ui/ReaderShell.svelte';
+	import { comicStorage } from '#lib/storage/comicStorage.ts';
+	import { logger } from '#lib/services/logger.ts';
+	import { createThumbnail } from '#lib/services/comicProcessor.ts';
+	import { calculateHash } from '#lib/utils/hash.ts';
 	import type { ComicBook } from '../../types/comic.js';
 
 	let comic = $state.raw<ComicBook | null>(null);

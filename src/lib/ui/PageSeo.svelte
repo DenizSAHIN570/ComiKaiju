@@ -4,7 +4,7 @@
     previewImage,
     publicPages,
     type PublicPage,
-  } from "$lib/seo/site";
+  } from "#lib/seo/site.ts";
 
   let { path }: { path: PublicPage } = $props();
   const page = $derived(publicPages[path]);

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { handleFiles, handleUrlImport, isHttpUrl } from "$lib/services/comicProcessor";
-  import { directoryService } from "$lib/services/directoryService";
-  import { logger } from "$lib/services/logger";
-  import UrlImportConfirm from "$lib/ui/UrlImportConfirm.svelte";
+  import { handleFiles, handleUrlImport, isHttpUrl } from "#lib/services/comicProcessor.ts";
+  import { directoryService } from "#lib/services/directoryService.ts";
+  import { logger } from "#lib/services/logger.ts";
+  import UrlImportConfirm from "#lib/ui/UrlImportConfirm.svelte";
 
   let { oncomplete, onfolderlinked }: {
     oncomplete?: () => void | Promise<void>;
