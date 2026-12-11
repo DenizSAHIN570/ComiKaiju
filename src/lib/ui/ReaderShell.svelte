@@ -309,13 +309,21 @@
 		<div class="bar-end" class:expanded={viewOptionsOpen}>
 			<button
 				type="button"
-				class="bar-text view-toggle"
+				class="menu-toggle"
 				bind:this={viewToggle}
 				on:click={() => (viewOptionsOpen = !viewOptionsOpen)}
 				aria-expanded={viewOptionsOpen}
 				aria-controls="reader-view-options"
+				aria-label="View options"
+				title="View options"
 			>
-				View
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					{#if viewOptionsOpen}
+						<path d="M6 6l12 12M18 6L6 18" />
+					{:else}
+						<path d="M4 7h16M4 12h16M4 17h16" />
+					{/if}
+				</svg>
 			</button>
 
 			<div class="view-options" id="reader-view-options">
@@ -499,8 +507,7 @@
 	}
 
 	/* Active option: masthead's active-link underline. */
-	.bar-text[aria-pressed='true'],
-	.view-toggle[aria-expanded='true'] {
+	.bar-text[aria-pressed='true'] {
 		opacity: 1;
 	}
 
@@ -584,6 +591,36 @@
 		font-size: calc(var(--bar-scale) * 0.9375rem);
 		color: var(--color-primary);
 		opacity: 0.7;
+	}
+
+	/* Burger toggle for the View panel; becomes an X while the panel is open. */
+	.menu-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: calc(var(--bar-scale) * 40px);
+		height: calc(var(--bar-scale) * 40px);
+		padding: 0;
+		background: transparent;
+		border: none;
+		border-radius: 4px;
+		color: var(--color-primary);
+		cursor: pointer;
+		transition: background 0.15s ease;
+	}
+
+	.menu-toggle:hover,
+	.menu-toggle[aria-expanded='true'] {
+		background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+	}
+
+	.menu-toggle svg {
+		width: calc(var(--bar-scale) * 24px);
+		height: calc(var(--bar-scale) * 24px);
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
 	}
 
 	.bar-end {
