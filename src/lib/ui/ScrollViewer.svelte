@@ -439,7 +439,13 @@
 		{#each Array.from({ length: comic.totalPages }, (_, i) => i) as i (i)}
 			<div class="page-wrapper" data-index={i}>
 				{#if pageUrls[i] && pageUrls[i] !== 'loading' && pageUrls[i] !== 'error'}
-					<img src={pageUrls[i]} alt="Page {i + 1}" loading="eager" style={imgStyle} />
+					<img
+						src={pageUrls[i]}
+						alt="Page {i + 1}"
+						loading="eager"
+						draggable="false"
+						style={imgStyle}
+					/>
 				{:else if pageUrls[i] === 'error'}
 					<div class="page-placeholder error"><span>!</span></div>
 				{:else}
@@ -459,6 +465,12 @@
 
 <style>
 	.scroll-viewer {
+		/* Rapid taps on the page zones must not select the page/help text or
+		   flash the mobile tap highlight. */
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+		-webkit-tap-highlight-color: transparent;
 		overflow-y: auto;
 		height: 100%;
 		width: 100%;

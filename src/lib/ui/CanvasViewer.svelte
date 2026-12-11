@@ -615,6 +615,12 @@
 	}
 
 	.viewer {
+		/* Rapid taps on the page zones must not select the page/help text or
+		   flash the mobile tap highlight. */
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+		-webkit-tap-highlight-color: transparent;
 		position: relative;
 		height: 100%;
 		width: 100%;
