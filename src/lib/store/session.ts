@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import type { ComicBook } from "../../types/comic.js";
+import type { PageLayout } from "$lib/reader/pageLayout";
 
 // Current comic book being viewed
 export const currentComic = writable<ComicBook | null>(null);
@@ -25,7 +26,7 @@ export const downloadProgress = writable<DownloadProgress | null>(null);
 // View settings
 export const viewSettings = writable({
   fitMode: "fit-width" as "fit-width" | "fit-height" | "original",
-  singlePageMode: true,
+  pageLayout: "single" as PageLayout,
   showThumbnails: false,
   readingMode: "horizontal" as "horizontal" | "vertical",
   readingDirection: "ltr" as "ltr" | "rtl",

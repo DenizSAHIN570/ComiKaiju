@@ -52,8 +52,8 @@
 	let backupBusy = $state(false);
 	let backupMessage = $state('');
 
-	const supportsPersistentFolder = directoryService.supportsPersistentFolder;
-	const supportsFolderSelection = directoryService.supportsFolderSelection;
+	let supportsPersistentFolder = $state(false);
+	let supportsFolderSelection = $state(false);
 
 	const sortedItems = $derived.by(() => {
 		const results = items.filter(
@@ -92,6 +92,8 @@
 	const breadcrumbs = $derived(folderPath.split('/').filter(Boolean));
 
 	onMount(() => {
+		supportsPersistentFolder = directoryService.supportsPersistentFolder;
+		supportsFolderSelection = directoryService.supportsFolderSelection;
 		void loadLibrary();
 		void checkStoredFolder();
 	});

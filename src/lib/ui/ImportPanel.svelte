@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { handleFiles, handleUrlImport, isHttpUrl } from "$lib/services/comicProcessor";
   import { directoryService } from "$lib/services/directoryService";
   import { logger } from "$lib/services/logger";
@@ -17,7 +18,17 @@
   let pendingUrl = $state<string | null>(null);
   let busyMessage = $state<string | null>(null);
   let importError = $state<string>();
-  let useFolderSelection = $state(!directoryService.supportsPersistentFolder);
+  let folderCapabilities = $state<{ persistent: boolean; select: boolean; drop: boolean }>();
+  let useFolderSelection = $state(false);
+
+  onMount(() => {
+    folderCapabilities = {
+      persistent: directoryService.supportsPersistentFolder,
+      select: directoryService.supportsFolderSelection,
+      drop: directoryService.supportsFolderDrop,
+    };
+    useFolderSelection = !folderCapabilities.persistent;
+  });
 
   async function complete() {
     await oncomplete?.();
@@ -165,7 +176,7 @@
   >
     <span class="ic" aria-hidden="true">⤓</span>
     <span>
-      <span class="h">{directoryService.supportsFolderDrop ? "Drop comics or a folder" : "Drop comics here"}</span>
+      <span class="h">{folderCapabilities?.drop ? "Drop comics or a folder" : "Drop comics here"}</span>
       <span class="p">CBZ · CBR · ZIP · RAR</span>
     </span>
     <span class="cta">Choose files</span>
@@ -205,11 +216,11 @@
   {/if}
 </div>
 
-{#if directoryService.supportsPersistentFolder || directoryService.supportsFolderSelection}
+{#if folderCapabilities?.persistent || folderCapabilities?.select}
   <button type="button" class="sync" onclick={openFolderPicker} disabled={busyMessage !== null}>
     Link a folder
   </button>
-  {#if directoryService.supportsFolderSelection}
+  {#if folderCapabilities.select}
     <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={onFolderChange} />
     {#if !useFolderSelection}
       <button type="button" class="sync" onclick={chooseFolderForSession} disabled={busyMessage !== null}>
@@ -220,9 +231,9 @@
   {#if useFolderSelection}
     <p class="note">Your catalog stays here. Select the folder again after reloading to read its files.</p>
   {/if}
-{:else if directoryService.supportsFolderDrop}
+{:else if folderCapabilities?.drop}
   <p class="note">Drop a comic folder here to add it to your catalog.</p>
-{:else}
+{:else if folderCapabilities}
   <p class="note">Folder access is unavailable in this browser. You can still add files.</p>
 {/if}
 

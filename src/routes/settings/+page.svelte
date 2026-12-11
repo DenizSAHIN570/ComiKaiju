@@ -255,6 +255,10 @@
 		{ id: 'fit-height', label: 'Fit height' },
 		{ id: 'original', label: 'Original size' }
 	];
+	const PAGED_LAYOUTS = [
+		{ id: 'single', label: 'Single page' },
+		{ id: 'double', label: 'Double page' }
+	] as const;
 
 	const NAV: { id: Section; label: string }[] = [
 		{ id: 'themes', label: 'Themes' },
@@ -469,6 +473,20 @@
 						</button>
 					{/each}
 				</div>
+
+				{#if reader.readingMode === 'horizontal'}
+					<h3 class="glabel">Pages per view</h3>
+					<div class="segmented" role="group" aria-label="Pages per view">
+						{#each PAGED_LAYOUTS as option (option.id)}
+							<button
+								type="button"
+								class:sel={reader.pageLayout === option.id}
+								aria-pressed={reader.pageLayout === option.id}
+								onclick={() => readerSettings.update({ pageLayout: option.id })}
+							>{option.label}</button>
+						{/each}
+					</div>
+				{/if}
 
 				<h3 class="glabel">Page fit</h3>
 				<div class="segmented">

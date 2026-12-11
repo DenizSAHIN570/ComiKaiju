@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { currentPageIndex, viewSettings } from '../store/session.js';
   import { readerSettings, type FitMode } from '$lib/reader/readerSettings';
+  import { getPageRange, getPageTurn, type PageLayout } from '$lib/reader/pageLayout';
   import type { ComicBook } from '../../types/comic.js';
   import FilterButton from './FilterButton.svelte';
   import FilterEditor from './FilterEditor.svelte';
@@ -14,9 +15,9 @@
   import { logger } from '$lib/services/logger';
 
   const UI_HIDE_DELAY = 2200;
-  const NARROW_READER = '(max-width: 900px)';
+  const NARROW_READER = '(max-width: 1050px)';
   const MAX_ZOOM = 5;
-  const MIN_ZOOM = 0.1;
+  const MIN_ZOOM = 0.01;
 
   export let comic: ComicBook;
   export let onExtractPage: (index: number) => Promise<Blob>;
@@ -31,6 +32,11 @@
   let hideUiTimer: ReturnType<typeof setTimeout> | null = null;
   let canvasViewerRef: CanvasViewer;
   let scrollViewerRef: ScrollViewer;
+
+  $: pageLayout = $viewSettings.readingMode === 'vertical' ? 'single' : $viewSettings.pageLayout;
+  $: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout);
+  $: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1);
+  $: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1);
 
   // Active numeric filter config for this comic (null = no filter)
   let customFilterConfig: FilterConfig | null = null;
@@ -175,8 +181,8 @@
     if (filter) applyFilterConfig(structuredClone(filter));
   }
 
-  function goToPage(index: number) {
-    if (index < 0 || index >= comic.totalPages) return;
+  function goToPage(index: number | null) {
+    if (index === null) return;
     if ($viewSettings.readingMode === 'vertical') scrollViewerRef?.goToPage(index);
     else currentPageIndex.set(index);
   }
@@ -266,7 +272,13 @@
 			{/if}
 			<div class="title-block">
 				<h2>{comic.title}</h2>
-				<div class="page-info">Page {$currentPageIndex + 1} of {comic.totalPages}</div>
+				<div class="page-info">
+					{#if visible.first === visible.last}
+						Page {visible.first + 1} of {comic.totalPages}
+					{:else}
+						Pages {visible.first + 1}–{visible.last + 1} of {comic.totalPages}
+					{/if}
+				</div>
 			</div>
 		</div>
 
@@ -274,8 +286,8 @@
 			<button
 				type="button"
 				class="page-button"
-				on:click={() => goToPage($currentPageIndex - 1)}
-				disabled={$currentPageIndex <= 0}
+				on:click={() => goToPage(previousPage)}
+				disabled={previousPage === null}
 				aria-label="Previous page"
 			>← Prev</button>
 
@@ -299,6 +311,17 @@
 						{/if}
 					</div>
 					<div class="fit-controls">
+						{#if $viewSettings.readingMode === 'horizontal'}
+							<select
+								class="page-layout"
+								value={$viewSettings.pageLayout}
+								on:change={(e) => readerSettings.update({ pageLayout: e.currentTarget.value as PageLayout })}
+								aria-label="Page layout"
+							>
+								<option value="single">Single page</option>
+								<option value="double">Double page</option>
+							</select>
+						{/if}
 						<select
 							value={$viewSettings.fitMode}
 							on:change={(e) => readerSettings.update({ fitMode: e.currentTarget.value as FitMode })}
@@ -321,8 +344,8 @@
 			<button
 				type="button"
 				class="page-button"
-				on:click={() => goToPage($currentPageIndex + 1)}
-				disabled={$currentPageIndex >= comic.totalPages - 1}
+				on:click={() => goToPage(nextPage)}
+				disabled={nextPage === null}
 				aria-label="Next page"
 			>Next →</button>
 		</div>
@@ -525,7 +548,7 @@
 		text-align: center;
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 1050px) {
 		.overlay-top {
 			grid-template-columns: minmax(0, 1fr);
 			gap: 0.5rem;
@@ -572,6 +595,10 @@
 		.fit-controls {
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.page-layout {
+			grid-column: 1 / -1;
 		}
 
 		.view-tip {

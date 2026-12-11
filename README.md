@@ -86,3 +86,9 @@ npm run build
 ```
 
 This will create a `build/` directory with the static files needed for deployment.
+
+### Search discovery
+
+The build prerenders Home and the [FAQ](https://www.comikaiju.com/faq) as HTML and generates `/sitemap.xml` and `/robots.txt`. Update `publicPages` in `src/lib/seo/site.ts` when adding a public page to keep its search metadata and sitemap entry in sync. The reader, library, and settings are excluded from indexing.
+
+The production canonical origin is `https://www.comikaiju.com`. Set `VITE_SITE_URL` to your full HTTP(S) origin before building for a different public domain. After deployment, submit the absolute sitemap URL for that domain in [Google Search Console](https://search.google.com/search-console/).

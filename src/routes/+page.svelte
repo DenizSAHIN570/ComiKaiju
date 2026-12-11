@@ -19,6 +19,7 @@
 	import ImportPanel from '$lib/ui/ImportPanel.svelte';
 	import HeroCoverWall from '$lib/ui/HeroCoverWall.svelte';
 	import UrlImportConfirm from '$lib/ui/UrlImportConfirm.svelte';
+	import PageSeo from '$lib/ui/PageSeo.svelte';
 
 	type RecentImport = FileSystemItem & { kind: 'imported'; metadata?: ComicBook };
 	type RecentLink = {
@@ -34,6 +35,7 @@
 	};
 
 	let addOpen = $state(false);
+	let showCoverWall = $state(false);
 	let pendingImportUrl = $state<string | null>(null);
 	let recentImports = $state.raw<RecentImport[]>([]);
 	let recentLinks = $state.raw<RecentLink[]>([]);
@@ -47,6 +49,7 @@
 	).slice(0, 12));
 
 	onMount(async () => {
+		showCoverWall = true;
 		const urlParam = new URL(window.location.href).searchParams.get('url');
 		if (urlParam && isHttpUrl(urlParam)) {
 			pendingImportUrl = urlParam;
@@ -233,13 +236,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>ComiKaiju - Offline Comic Reader</title>
-	<meta
-		name="description"
-		content="A private, offline-first comic book reader for the web. Supports CBZ/CBR files, works offline via PWA, and respects your privacy."
-	/>
-</svelte:head>
+<PageSeo path="/" />
 
 <div class="page">
 	<AppBar
@@ -269,7 +266,7 @@
 			{/if}
 		{:else}
 			<section class="home-hero">
-				<HeroCoverWall />
+				{#if showCoverWall}<HeroCoverWall />{/if}
 				<div class="hero-scrim"></div>
 				<div class="hero-inner">
 					<h1 class="hero-title">
@@ -277,8 +274,8 @@
 						<span style="color:var(--color-secondary)">comics</span> right in your browser
 					</h1>
 					<p class="hero-lead">
-						Import a CBZ or CBR and start reading instantly. Everything stays on your device — no
-						account, no server, works offline.
+						Open CBZ, CBR, ZIP, and RAR comic books, build a local library, and pick up where you left off.
+						ComiKaiju keeps your library and reading progress in your browser and works offline.
 					</p>
 					<ImportPanel oncomplete={loadComics} onfolderlinked={openLinkedFolder} />
 				</div>

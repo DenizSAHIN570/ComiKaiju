@@ -9,7 +9,7 @@
     onadd,
     onsearch,
   }: {
-    active?: "home" | "library" | "settings";
+    active?: "home" | "library" | "settings" | "faq";
     /** Hidden when the library is empty and no folder is synced. */
     showLibrary?: boolean;
     onadd?: () => void;
