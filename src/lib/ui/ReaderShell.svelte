@@ -36,17 +36,15 @@
 	let isUiVisible = true;
 	let viewOptionsOpen = false;
 	let pagesOpen = false;
-	let alignmentError = '';
 	let toolbar: HTMLElement;
 	let viewToggle: HTMLButtonElement;
 	let canvasViewerRef: CanvasViewer;
 	let scrollViewerRef: ScrollViewer;
 
 	$: pageLayout = $viewSettings.readingMode === 'vertical' ? 'single' : $viewSettings.pageLayout;
-	$: alignment = $viewSettings.spreadAlignment;
-	$: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout, alignment);
-	$: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1, alignment);
-	$: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1, alignment);
+	$: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout);
+	$: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1);
+	$: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1);
 
 	// Active numeric filter config for this comic (null = no filter)
 	let customFilterConfig: FilterConfig | null = null;
@@ -245,18 +243,6 @@
 		else readerSettings.update({ fitMode });
 	}
 
-	async function toggleAlignment() {
-		const spreadAlignment = alignment === 'paired' ? 'cover-alone' : 'paired';
-		viewSettings.update((s) => ({ ...s, spreadAlignment }));
-		alignmentError = '';
-		try {
-			await comicStorage.saveSetting('readerAlignment:' + comic.contentHash, spreadAlignment);
-		} catch (error) {
-			logger.warn('Reader', 'Could not save spread alignment', error);
-			alignmentError = 'Could not save spread alignment.';
-		}
-	}
-
 	onMount(() => {
 		window.addEventListener('filter-editor-toggle', handleEditorToggle);
 		window.addEventListener('apply-filter', handleApplyFilterEvent);
@@ -450,20 +436,6 @@
 							</button>
 						{/each}
 					</div>
-
-					{#if pageLayout === 'double'}
-						<div class="option-group">
-							<button
-								type="button"
-								class="bar-text option"
-								aria-pressed={alignment === 'cover-alone'}
-								on:click={toggleAlignment}
-							>
-								Cover on its own
-							</button>
-							{#if alignmentError}<span role="alert">{alignmentError}</span>{/if}
-						</div>
-					{/if}
 
 					<div class="option-group" role="group" aria-labelledby="reader-direction-label">
 						<span class="group-label" id="reader-direction-label">Direction</span>
