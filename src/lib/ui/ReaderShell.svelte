@@ -475,13 +475,13 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.4rem;
-		min-height: 36px;
+		min-height: 40px;
 		padding: 0 0.15rem;
 		background: transparent;
 		border: none;
 		color: var(--color-text-secondary);
 		font: inherit;
-		font-size: 0.72rem;
+		font-size: 0.8125rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		white-space: nowrap;
@@ -526,7 +526,7 @@
 	.title {
 		margin: 0;
 		min-width: 0;
-		font-size: 0.875rem;
+		font-size: 1rem;
 		font-weight: 500;
 		color: var(--color-text-main);
 		white-space: nowrap;
@@ -545,12 +545,12 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 36px;
-		height: 36px;
+		width: 40px;
+		height: 40px;
 		background: transparent;
 		border: none;
 		color: var(--color-text-secondary);
-		font-size: 1.5rem;
+		font-size: 1.75rem;
 		line-height: 1;
 		cursor: pointer;
 	}
@@ -570,19 +570,19 @@
 		align-items: baseline;
 		gap: 0.35rem;
 		margin: 0;
-		min-width: 5.5rem;
+		min-width: 6.5rem;
 		justify-content: center;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.pager-current {
-		font-size: 1.05rem;
+		font-size: 1.25rem;
 		font-weight: 600;
 		color: var(--color-text-main);
 	}
 
 	.pager-total {
-		font-size: 0.8rem;
+		font-size: 0.9375rem;
 		color: var(--color-text-secondary);
 	}
 
@@ -600,7 +600,7 @@
 		position: absolute;
 		top: calc(100% + 0.5rem + 1px);
 		right: 0;
-		width: min(22rem, calc(100vw - 2rem));
+		width: min(25rem, calc(100vw - 2rem));
 		flex-direction: column;
 		padding: 0.5rem 1rem 0.75rem;
 		background: var(--color-bg-main);
@@ -624,25 +624,25 @@
 
 	.group-label {
 		flex: 0 0 4.5rem;
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
 		color: var(--color-text-muted);
 	}
 
 	.step {
 		min-width: 1.5rem;
-		font-size: 0.95rem;
+		font-size: 1.1rem;
 		letter-spacing: 0;
 	}
 
 	.zoom-level {
-		min-width: 3.25rem;
+		min-width: 3.75rem;
 		font-variant-numeric: tabular-nums;
 		letter-spacing: 0.04em;
 	}
 
 	.view-tip {
 		margin: 0.5rem 0 0;
-		font-size: 0.75rem;
+		font-size: 0.875rem;
 		color: var(--color-text-secondary);
 	}
 

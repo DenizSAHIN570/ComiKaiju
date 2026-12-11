@@ -587,11 +587,9 @@
 		{/if}
 
 		<div class="help-overlay" class:hidden={!isUiVisible}>
-			<small>
-				<strong>Navigation:</strong> tap left/right or use arrow keys •
-				<strong>Zoom:</strong> pinch or scroll •
-				<strong>Pan:</strong> drag the page
-			</small>
+			<strong>Navigation:</strong> tap left/right or use arrow keys •
+			<strong>Zoom:</strong> pinch or scroll •
+			<strong>Pan:</strong> drag the page
 		</div>
 	</div>
 
@@ -699,9 +697,13 @@
 		transform: translateX(-50%);
 		background: color-mix(in srgb, var(--color-bg-surface) 85%, transparent);
 		color: var(--color-text-secondary);
-		padding: 0.6rem 1rem;
+		padding: 0.75rem 1.4rem;
 		border-radius: 999px;
-		font-size: 0.75rem;
+		font-size: 0.875rem;
+		line-height: 1.5;
+		text-align: center;
+		max-width: calc(100% - 2rem);
+		width: max-content;
 		box-shadow: 0 6px 18px color-mix(in srgb, var(--color-bg-main) 45%, transparent);
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 8%, transparent);
 		pointer-events: none;
