@@ -37,26 +37,26 @@ Add near the top of `src/lib/services/comicProcessor.ts`, after the existing imp
 
 ```ts
 export function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
+	try {
+		const parsed = new URL(value.trim());
+		return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+	} catch {
+		return false;
+	}
 }
 
 export function deriveFilenameFromUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    const last = segments[segments.length - 1];
-    if (last) {
-      return decodeURIComponent(last);
-    }
-  } catch {
-    // fall through to default below
-  }
-  return "comic.cbz";
+	try {
+		const parsed = new URL(url);
+		const segments = parsed.pathname.split('/').filter(Boolean);
+		const last = segments[segments.length - 1];
+		if (last) {
+			return decodeURIComponent(last);
+		}
+	} catch {
+		// fall through to default below
+	}
+	return 'comic.cbz';
 }
 ```
 
@@ -65,33 +65,28 @@ export function deriveFilenameFromUrl(url: string): string {
 Add after `handleFile` (before `cleanupComicProcessor`) in the same file:
 
 ```ts
-export async function handleUrlImport(
-  url: string,
-  loadComics: () => Promise<void>,
-) {
-  clearError();
-  setLoading(true, "Downloading...");
+export async function handleUrlImport(url: string, loadComics: () => Promise<void>) {
+	clearError();
+	setLoading(true, 'Downloading...');
 
-  let response: Response;
-  try {
-    response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Request failed with status ${response.status}`);
-    }
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to download from URL", err);
-    setError(
-      "Couldn't download from that link. The site may not allow direct downloads.",
-    );
-    setLoading(false);
-    return;
-  }
+	let response: Response;
+	try {
+		response = await fetch(url);
+		if (!response.ok) {
+			throw new Error(`Request failed with status ${response.status}`);
+		}
+	} catch (err) {
+		logger.error('ComicProcessor', 'Failed to download from URL', err);
+		setError("Couldn't download from that link. The site may not allow direct downloads.");
+		setLoading(false);
+		return;
+	}
 
-  const blob = await response.blob();
-  const filename = deriveFilenameFromUrl(url);
-  const file = new File([blob], filename, { type: blob.type });
+	const blob = await response.blob();
+	const filename = deriveFilenameFromUrl(url);
+	const file = new File([blob], filename, { type: blob.type });
 
-  await handleFile(file, loadComics);
+	await handleFile(file, loadComics);
 }
 ```
 
@@ -107,12 +102,12 @@ Expected: both exit with no errors.
 Run: `npm run dev`, then open `http://localhost:5173` in a browser and open the devtools console. Run:
 
 ```js
-const m = await import("/src/lib/services/comicProcessor.ts");
-m.isHttpUrl("https://example.com/comic.cbz"); // true
-m.isHttpUrl("not a url"); // false
-m.isHttpUrl("ftp://example.com/x"); // false
-m.deriveFilenameFromUrl("https://example.com/comics/Batman%20001.cbz"); // "Batman 001.cbz"
-m.deriveFilenameFromUrl("https://example.com/"); // "comic.cbz"
+const m = await import('/src/lib/services/comicProcessor.ts');
+m.isHttpUrl('https://example.com/comic.cbz'); // true
+m.isHttpUrl('not a url'); // false
+m.isHttpUrl('ftp://example.com/x'); // false
+m.deriveFilenameFromUrl('https://example.com/comics/Batman%20001.cbz'); // "Batman 001.cbz"
+m.deriveFilenameFromUrl('https://example.com/'); // "comic.cbz"
 ```
 
 Expected: results match the comments above.
@@ -143,91 +138,98 @@ Create `src/lib/ui/UrlImportConfirm.svelte`:
 
 ```svelte
 <script lang="ts">
-  interface Props {
-    url: string;
-    onConfirm: () => void;
-    onCancel: () => void;
-  }
+	interface Props {
+		url: string;
+		onConfirm: () => void;
+		onCancel: () => void;
+	}
 
-  let { url, onConfirm, onCancel }: Props = $props();
+	let { url, onConfirm, onCancel }: Props = $props();
 </script>
 
-<div class="url-import-overlay" role="dialog" aria-modal="true" aria-label="Confirm import from URL">
-  <div class="url-import-card">
-    <h3>Import comic from link?</h3>
-    <p class="url-import-url">{url}</p>
-    <div class="url-import-actions">
-      <button class="url-import-cancel" onclick={onCancel}>Cancel</button>
-      <button class="url-import-confirm" onclick={onConfirm}>Download & Open</button>
-    </div>
-  </div>
+<div
+	class="url-import-overlay"
+	role="dialog"
+	aria-modal="true"
+	aria-label="Confirm import from URL"
+>
+	<div class="url-import-card">
+		<h3>Import comic from link?</h3>
+		<p class="url-import-url">{url}</p>
+		<div class="url-import-actions">
+			<button class="url-import-cancel" onclick={onCancel}>Cancel</button>
+			<button class="url-import-confirm" onclick={onConfirm}>Download & Open</button>
+		</div>
+	</div>
 </div>
 
 <style>
-  .url-import-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background: rgba(0, 0, 0, 0.7);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 9999;
-    backdrop-filter: blur(2px);
-  }
+	.url-import-overlay {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100vw;
+		height: 100vh;
+		background: rgba(0, 0, 0, 0.7);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 9999;
+		backdrop-filter: blur(2px);
+	}
 
-  .url-import-card {
-    background-color: var(--color-bg-surface);
-    color: var(--color-text-main);
-    border-radius: 12px;
-    padding: 1.5rem;
-    max-width: 90vw;
-    width: 420px;
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-  }
+	.url-import-card {
+		background-color: var(--color-bg-surface);
+		color: var(--color-text-main);
+		border-radius: 12px;
+		padding: 1.5rem;
+		max-width: 90vw;
+		width: 420px;
+		box-shadow:
+			0 10px 25px -5px rgba(0, 0, 0, 0.1),
+			0 8px 10px -6px rgba(0, 0, 0, 0.1);
+	}
 
-  .url-import-card h3 {
-    margin: 0 0 0.75rem;
-    font-size: 1.1rem;
-  }
+	.url-import-card h3 {
+		margin: 0 0 0.75rem;
+		font-size: 1.1rem;
+	}
 
-  .url-import-url {
-    word-break: break-all;
-    background: var(--color-bg-main);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    padding: 0.5rem 0.75rem;
-    font-size: 0.85rem;
-    margin: 0 0 1.25rem;
-  }
+	.url-import-url {
+		word-break: break-all;
+		background: var(--color-bg-main);
+		border: 1px solid var(--color-border);
+		border-radius: 6px;
+		padding: 0.5rem 0.75rem;
+		font-size: 0.85rem;
+		margin: 0 0 1.25rem;
+	}
 
-  .url-import-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.75rem;
-  }
+	.url-import-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.75rem;
+	}
 
-  .url-import-cancel,
-  .url-import-confirm {
-    padding: 0.5rem 1rem;
-    border-radius: 6px;
-    border: none;
-    cursor: pointer;
-    font-weight: 500;
-  }
+	.url-import-cancel,
+	.url-import-confirm {
+		padding: 0.5rem 1rem;
+		border-radius: 6px;
+		border: none;
+		cursor: pointer;
+		font-weight: 500;
+	}
 
-  .url-import-cancel {
-    background: transparent;
-    color: var(--color-text-main);
-    border: 1px solid var(--color-border);
-  }
+	.url-import-cancel {
+		background: transparent;
+		color: var(--color-text-main);
+		border: 1px solid var(--color-border);
+	}
 
-  .url-import-confirm {
-    background: var(--color-primary);
-    color: white;
-  }
+	.url-import-confirm {
+		background: var(--color-primary);
+		color: white;
+	}
 </style>
 ```
 
@@ -261,12 +263,12 @@ At the top of the `<script>` block in `src/routes/+page.svelte`, alongside the e
 
 ```ts
 import {
-  handleFile,
-  cleanupComicProcessor,
-  handleUrlImport,
-  isHttpUrl,
-} from "$lib/services/comicProcessor.js";
-import UrlImportConfirm from "$lib/ui/UrlImportConfirm.svelte";
+	handleFile,
+	cleanupComicProcessor,
+	handleUrlImport,
+	isHttpUrl
+} from '$lib/services/comicProcessor.js';
+import UrlImportConfirm from '$lib/ui/UrlImportConfirm.svelte';
 ```
 
 (This replaces the existing `import { handleFile, cleanupComicProcessor } from '$lib/services/comicProcessor.js';` line — add the two new named imports to it rather than duplicating the import statement.)
@@ -283,15 +285,15 @@ Near `handleDrop`/`handleDragOver` (after `handleDrop`'s current definition):
 
 ```ts
 async function confirmUrlImport() {
-  const url = pendingImportUrl;
-  pendingImportUrl = null;
-  if (url) {
-    await handleUrlImport(url, loadComics);
-  }
+	const url = pendingImportUrl;
+	pendingImportUrl = null;
+	if (url) {
+		await handleUrlImport(url, loadComics);
+	}
 }
 
 function cancelUrlImport() {
-  pendingImportUrl = null;
+	pendingImportUrl = null;
 }
 ```
 
@@ -301,22 +303,20 @@ Replace the existing `handleDrop` function:
 
 ```ts
 async function handleDrop(event: DragEvent) {
-  event.preventDefault();
-  dragActive = false;
+	event.preventDefault();
+	dragActive = false;
 
-  const files = event.dataTransfer?.files;
-  if (files && files.length > 0) {
-    await handleFile(files[0], loadComics);
-    return;
-  }
+	const files = event.dataTransfer?.files;
+	if (files && files.length > 0) {
+		await handleFile(files[0], loadComics);
+		return;
+	}
 
-  const droppedText =
-    event.dataTransfer?.getData("text/uri-list") ||
-    event.dataTransfer?.getData("text/plain") ||
-    "";
-  if (droppedText && isHttpUrl(droppedText)) {
-    pendingImportUrl = droppedText.trim();
-  }
+	const droppedText =
+		event.dataTransfer?.getData('text/uri-list') || event.dataTransfer?.getData('text/plain') || '';
+	if (droppedText && isHttpUrl(droppedText)) {
+		pendingImportUrl = droppedText.trim();
+	}
 }
 ```
 
@@ -325,12 +325,12 @@ async function handleDrop(event: DragEvent) {
 In the existing `onMount(async () => { ... })` block, add at the top (before the existing `try` block, or as the first statement inside it — place it before the `try` so it runs even if the rest of init fails):
 
 ```ts
-const urlParam = new URL(window.location.href).searchParams.get("url");
+const urlParam = new URL(window.location.href).searchParams.get('url');
 if (urlParam && isHttpUrl(urlParam)) {
-  pendingImportUrl = urlParam;
-  const cleanUrl = new URL(window.location.href);
-  cleanUrl.searchParams.delete("url");
-  window.history.replaceState({}, "", cleanUrl.toString());
+	pendingImportUrl = urlParam;
+	const cleanUrl = new URL(window.location.href);
+	cleanUrl.searchParams.delete('url');
+	window.history.replaceState({}, '', cleanUrl.toString());
 }
 ```
 
@@ -340,7 +340,11 @@ Near the end of the markup, alongside other top-level conditional overlays (add 
 
 ```svelte
 {#if pendingImportUrl}
-  <UrlImportConfirm url={pendingImportUrl} onConfirm={confirmUrlImport} onCancel={cancelUrlImport} />
+	<UrlImportConfirm
+		url={pendingImportUrl}
+		onConfirm={confirmUrlImport}
+		onCancel={cancelUrlImport}
+	/>
 {/if}
 ```
 

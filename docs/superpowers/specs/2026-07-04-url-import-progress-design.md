@@ -17,14 +17,14 @@ Add a new store, additive only (no changes to `isLoading`/`loadingMessage`):
 
 ```ts
 export interface DownloadProgress {
-  loaded: number;
-  total: number | null;
+	loaded: number;
+	total: number | null;
 }
 
 export const downloadProgress = writable<DownloadProgress | null>(null);
 
 export function setDownloadProgress(progress: DownloadProgress | null) {
-  downloadProgress.set(progress);
+	downloadProgress.set(progress);
 }
 ```
 
@@ -34,11 +34,11 @@ Only `handleUrlImport` ever sets this to a non-null value. Every other loading p
 
 ```ts
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 Bytes";
-  const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
+	if (bytes === 0) return '0 Bytes';
+	const k = 1024;
+	const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+	const i = Math.floor(Math.log(bytes) / Math.log(k));
+	return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
 }
 ```
 

@@ -44,10 +44,16 @@
 	let resumePicker = $state<HTMLInputElement>();
 	let pendingResume: RecentLink | undefined;
 	const folderName = $derived(linkedFolder?.name ?? null);
-	const recentComics = $derived([...recentImports, ...recentLinks].sort((a, b) =>
-		(readingTimestamp(b.metadata?.lastRead) ?? -1) - (readingTimestamp(a.metadata?.lastRead) ?? -1) ||
-		(b.updatedAt ?? 0) - (a.updatedAt ?? 0)
-	).slice(0, 12));
+	const recentComics = $derived(
+		[...recentImports, ...recentLinks]
+			.sort(
+				(a, b) =>
+					(readingTimestamp(b.metadata?.lastRead) ?? -1) -
+						(readingTimestamp(a.metadata?.lastRead) ?? -1) ||
+					(b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+			)
+			.slice(0, 12)
+	);
 
 	onMount(async () => {
 		showCoverWall = true;
@@ -74,7 +80,10 @@
 
 	async function loadComics() {
 		try {
-			recentImports = (await comicStorage.getRecentComics()).map(item => ({ ...item, kind: 'imported' }));
+			recentImports = (await comicStorage.getRecentComics()).map((item) => ({
+				...item,
+				kind: 'imported'
+			}));
 		} catch (err) {
 			logger.error('Home', 'Failed to load comics', err);
 		}
@@ -83,17 +92,19 @@
 	async function loadFolder() {
 		const folder = await directoryService.getFolder();
 		linkedFolder = folder;
-		recentLinks = folder ? (await comicStorage.getRecentLinkedComics(folder.id)).map(({ entry, metadata }) => ({
-			kind: 'linked',
-			entry,
-			metadata,
-			id: metadata.id,
-			name: entry.name,
-			size: entry.size,
-			thumbnail: entry.thumbnail,
-			updatedAt: entry.lastModified,
-			canDelete: false
-		})) : [];
+		recentLinks = folder
+			? (await comicStorage.getRecentLinkedComics(folder.id)).map(({ entry, metadata }) => ({
+					kind: 'linked',
+					entry,
+					metadata,
+					id: metadata.id,
+					name: entry.name,
+					size: entry.size,
+					thumbnail: entry.thumbnail,
+					updatedAt: entry.lastModified,
+					canDelete: false
+				}))
+			: [];
 	}
 
 	async function openLinkedFolder() {
@@ -107,7 +118,10 @@
 			await openImportedComic(item);
 		} catch (error) {
 			logger.error('Home', 'Failed to open comic', error);
-			setError('Failed to open comic: ' + (error instanceof Error ? error.message : 'Unknown error'), 'error');
+			setError(
+				'Failed to open comic: ' + (error instanceof Error ? error.message : 'Unknown error'),
+				'error'
+			);
 		} finally {
 			setLoading(false);
 		}
@@ -117,11 +131,17 @@
 		clearError();
 		setLoading(true, 'Opening linked comic…');
 		try {
-			if (folder.kind === 'persistent' && !await directoryService.requestPermission(folder.handle)) {
+			if (
+				folder.kind === 'persistent' &&
+				!(await directoryService.requestPermission(folder.handle))
+			) {
 				throw new Error('Reconnect the folder in Library to resume this comic.');
 			}
 			const file = await directoryService.getComicFile(folder, item.entry.path);
-			if (!file) throw new Error('This comic is missing from the linked folder. Browse the folder to find it.');
+			if (!file)
+				throw new Error(
+					'This comic is missing from the linked folder. Browse the folder to find it.'
+				);
 			const hash = await calculateHash(file);
 			if (item.metadata.id !== 'local:' + hash) {
 				throw new Error('This file has changed. Open it from Library to start reading it.');
@@ -150,7 +170,7 @@
 		pendingResume = undefined;
 		try {
 			if (!item || !input.files?.length) return;
-			if (!await directoryService.linkFileSelection(input.files, item.entry.folderId)) {
+			if (!(await directoryService.linkFileSelection(input.files, item.entry.folderId))) {
 				setError('Select the original linked folder to resume this comic.');
 				return;
 			}
@@ -237,7 +257,9 @@
 	);
 
 	const lastReadPageImage = $derived(
-		lastRead?.metadata?.lastReadThumbnail ?? lastRead?.metadata?.coverThumbnail ?? lastRead?.thumbnail
+		lastRead?.metadata?.lastReadThumbnail ??
+			lastRead?.metadata?.coverThumbnail ??
+			lastRead?.thumbnail
 	);
 </script>
 
@@ -279,8 +301,9 @@
 						<span style="color:var(--color-secondary)">comics</span> right in your browser
 					</h1>
 					<p class="hero-lead">
-						Open CBZ, CBR, ZIP, and RAR comic books, build a local library, and pick up where you left off.
-						ComiKaiju keeps your library and reading progress in your browser and works offline.
+						Open CBZ, CBR, ZIP, and RAR comic books, build a local library, and pick up where you
+						left off. ComiKaiju keeps your library and reading progress in your browser and works
+						offline.
 					</p>
 					<ImportPanel oncomplete={loadComics} onfolderlinked={openLinkedFolder} />
 				</div>
@@ -296,13 +319,29 @@
 	</div>
 </div>
 
-<AddSheet open={addOpen} onclose={() => (addOpen = false)} oncomplete={loadComics} onfolderlinked={openLinkedFolder} />
+<AddSheet
+	open={addOpen}
+	onclose={() => (addOpen = false)}
+	oncomplete={loadComics}
+	onfolderlinked={openLinkedFolder}
+/>
 
-<input type="file" webkitdirectory multiple hidden bind:this={resumePicker}
-	onchange={reconnectForResume} oncancel={() => (pendingResume = undefined)} />
+<input
+	type="file"
+	webkitdirectory
+	multiple
+	hidden
+	bind:this={resumePicker}
+	onchange={reconnectForResume}
+	oncancel={() => (pendingResume = undefined)}
+/>
 
 {#if pendingImportUrl}
-	<UrlImportConfirm url={pendingImportUrl} onConfirm={confirmUrlImport} onCancel={cancelUrlImport} />
+	<UrlImportConfirm
+		url={pendingImportUrl}
+		onConfirm={confirmUrlImport}
+		onCancel={cancelUrlImport}
+	/>
 {/if}
 
 <style>

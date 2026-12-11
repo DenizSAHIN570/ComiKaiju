@@ -28,21 +28,25 @@ Concrete pain points raised:
 Four cohesive, self-contained fixes:
 
 #### 1a. Fix tap-zone geometry
+
 - **Root cause:** `src/lib/ui/CanvasViewer.svelte:278-316` (`handleTap`). Tap zones are full-height vertical columns: left third → previous page, right third → next page, center third → toggle UI (`isUiPinned`). There is **no dedicated top region**, so a tap near the top only reveals the bar if it lands in the narrow center column; otherwise it turns the page.
 - **Direction (to finalize):** carve out a **top band** (and likely a bottom band) that reveals chrome instead of turning pages, so "tap near the top" reliably opens the top bar regardless of horizontal position. Keep left/right page-turn zones for the middle vertical band only. Exact band heights + whether the center tap still toggles UI is an open question.
 - Note RTL already inverts left/right correctly here and in keyboard nav (`CanvasViewer.svelte:151-190, 294-308`) — preserve that.
 - Tap is distinguished from drag/pinch via the `ignoreNextTap` flag (`CanvasViewer.svelte:37, 211, 232-234, 279-282`) and a 2px movement threshold. Any new geometry must keep this.
 
 #### 1b. Bigger / clearer info affordance
+
 - Current affordance is `.help-overlay` at `CanvasViewer.svelte:547-553` (styles `623-642`): a small pill at bottom-center, `font-size: 0.75rem`, auto-hides with the UI. Too small to be useful.
 - Redesign into something legible; likely folds into the onboarding/help system below rather than existing as a standalone tiny pill.
 
 #### 1c. First-run onboarding overlay
+
 - Full-screen coach-mark style overlay shown the **first time the reader is ever opened**, highlighting each screen region (tap zones, zoom, mode switch, filters, back) and what it does — like a new-app walkthrough.
 - **Persistence:** store a "seen" flag via the existing settings store — `comicStorage.saveSetting(key, value)` / `getSetting<T>(key)` (`src/lib/storage/comicStorage.ts:566-590`). Mirror the `readerSettings` pattern (`src/lib/reader/readerSettings.ts`) which already persists a JSON blob under a single key in the `settings` object store.
 - Must adapt its region labels to reading mode (horizontal vs vertical) and RTL/LTR.
 
 #### 1d. Persistent "info" button to re-show onboarding
+
 - Small always-available button (in the top overlay, `ReaderShell.svelte` header, `src/lib/ui/ReaderShell.svelte:239-282`) that re-opens the onboarding/help overlay on demand.
 
 **Files in play:** `CanvasViewer.svelte` (tap zones, help overlay), `ReaderShell.svelte` (top overlay/header, info button), a new onboarding component, `comicStorage` settings for the seen-flag.
@@ -54,16 +58,18 @@ Four cohesive, self-contained fixes:
 Roadmap spec: webtoon vertical + horizontal modes, `IntersectionObserver` prefetch, RTL support, position preserved across mode switches.
 
 **Current state — partially built** in `src/lib/ui/ScrollViewer.svelte`:
+
 - Vertical webtoon scroll exists, with **two `IntersectionObserver`s**: a `lazyObserver` (`rootMargin: '1500px'`) for on-demand page load (`ScrollViewer.svelte:255-268`) and a `progressObserver` (thresholds `[0,0.5,1]`) that updates `currentPageIndex` by best intersection ratio (`270-294`).
 - Fit modes (fit-width/height/original) + pinch/wheel zoom already handled (`37-47, 206-244`).
 - **Gaps vs roadmap:** no **horizontal** scroll-snap mode (`scroll-snap-type: x mandatory` + `direction` toggle for LTR/RTL); no blob-URL revocation for pages leaving the prefetch zone (currently URLs are only revoked on destroy, `317-321` — memory grows across a long comic); the roadmap's ~2-viewport prefetch zone differs from the current fixed `1500px`.
-- Mode switch today is only vertical↔horizontal *page* mode (`ReaderShell.svelte:188-192`); a third "horizontal scroll" mode would extend `viewSettings.readingMode` (currently just `"horizontal" | "vertical"`, `src/lib/store/session.ts:30`).
+- Mode switch today is only vertical↔horizontal _page_ mode (`ReaderShell.svelte:188-192`); a third "horizontal scroll" mode would extend `viewSettings.readingMode` (currently just `"horizontal" | "vertical"`, `src/lib/store/session.ts:30`).
 
 ---
 
 ### 3. Landscape Double-Page Spreads _(roadmap)_
 
 Not started. Roadmap spec:
+
 - Render two consecutive pages side-by-side in landscape (auto-detect via `screen.orientation.type` / `matchMedia`, user-overridable).
 - Pairing `[N, N+1]` in LTR, `[N+1, N]` in RTL. Odd last page renders alone.
 - Canvas mode: zoom/pan on the combined spread, ~8px configurable gutter. Scroll mode: flex-row layout.
@@ -74,6 +80,7 @@ Not started. Roadmap spec:
 ### 4. Dynamic Ambient Backgrounds _(roadmap)_
 
 Not started. Roadmap spec:
+
 - On each page view, sample edge-strip colors (top/bottom/left/right ~5px inward) from an offscreen canvas draw of the current page; average each strip to a dominant color.
 - Blend with a neutral base (~80% `#000` / 20% sampled) via CSS `color-mix()`, applied as `--ambient-bg` with a cross-page fade transition. (Current reader bg is a flat `var(--color-bg-main)`, e.g. `ReaderShell.svelte:305`, `CanvasViewer.svelte:567`.)
 - Cache the 4-edge color array in IndexedDB (existing `comicPages` store, key `comicId-pageIndex`) after first compute.
@@ -105,15 +112,14 @@ Recommended build order (each its own spec/plan/PR):
 ## Open Questions _(resolve when resuming)_
 
 **Workstream 1 (UX overhaul):**
+
 1. Tap-zone layout: what are the exact regions? Proposal — a top band (reveal chrome) + bottom band (page counter/quick controls?), with left/right page-turn zones confined to the middle vertical band. Confirm band heights and whether a center tap still toggles UI.
 2. Onboarding style: full-screen dimmed overlay with pointer callouts to each region, vs. a multi-step carousel, vs. a single annotated diagram? Does it need a "don't show again" vs. always-first-time-only?
-3. Should onboarding re-trigger when a *new* reading mode is used for the first time (e.g. first time in vertical scroll), or only once globally?
+3. Should onboarding re-trigger when a _new_ reading mode is used for the first time (e.g. first time in vertical scroll), or only once globally?
 4. Info button placement + icon — top overlay alongside Back/zoom controls?
 5. Does the info affordance (1b) survive as a separate element, or is it fully replaced by the onboarding + info button?
 
-**Cross-cutting:**
-6. Do we want a single unified "reading mode" selector (page / vertical-scroll / horizontal-scroll) once #2 lands, replacing the current binary toggle in `ReaderShell.svelte:272-274`?
-7. Mobile vs desktop: several controls hide under `max-width: 768px` (`ReaderShell.svelte:468-480`). Onboarding + tap zones must be validated on touch specifically, since that's where the pain is.
+**Cross-cutting:** 6. Do we want a single unified "reading mode" selector (page / vertical-scroll / horizontal-scroll) once #2 lands, replacing the current binary toggle in `ReaderShell.svelte:272-274`? 7. Mobile vs desktop: several controls hide under `max-width: 768px` (`ReaderShell.svelte:468-480`). Onboarding + tap zones must be validated on touch specifically, since that's where the pain is.
 
 ---
 

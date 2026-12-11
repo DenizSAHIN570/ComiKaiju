@@ -123,72 +123,72 @@
 - [ ] **Step 3: Write the unit test** (`scratchpad/engineOpsTest.mts`)
 
 ```ts
-import { FilterEngine } from "/home/deniz/Projects/ComiKaiju/src/lib/services/filterEngine.ts";
+import { FilterEngine } from '/home/deniz/Projects/ComiKaiju/src/lib/services/filterEngine.ts';
 function ctxFrom(px: number[]) {
-  const data = new Uint8ClampedArray(px);
-  return {
-    canvas: { width: px.length / 4, height: 1 },
-    _data: data,
-    getImageData() {
-      return { data, width: px.length / 4, height: 1 };
-    },
-    putImageData(i: any) {
-      this._data.set(i.data);
-    },
-  } as any;
+	const data = new Uint8ClampedArray(px);
+	return {
+		canvas: { width: px.length / 4, height: 1 },
+		_data: data,
+		getImageData() {
+			return { data, width: px.length / 4, height: 1 };
+		},
+		putImageData(i: any) {
+			this._data.set(i.data);
+		}
+	} as any;
 }
 const e = new FilterEngine();
 let pass = true;
-const ok = (n: string, c: boolean, x = "") => {
-  console.log(`${c ? "✅" : "❌"} ${n} ${x}`);
-  if (!c) pass = false;
+const ok = (n: string, c: boolean, x = '') => {
+	console.log(`${c ? '✅' : '❌'} ${n} ${x}`);
+	if (!c) pass = false;
 };
 
 // Sepia on neutral grey -> warm (r>g>b)
 let c = ctxFrom([128, 128, 128, 255]);
 e.applyFilter(c, {
-  id: "v",
-  name: "v",
-  type: "sepia",
-  parameters: {},
-  canvasFunctions: ["applySepia"],
+	id: 'v',
+	name: 'v',
+	type: 'sepia',
+	parameters: {},
+	canvasFunctions: ['applySepia']
 } as any);
 ok(
-  "sepia warm r>g>b",
-  c._data[0] > c._data[1] && c._data[1] > c._data[2],
-  `[${c._data[0]},${c._data[1]},${c._data[2]}]`,
+	'sepia warm r>g>b',
+	c._data[0] > c._data[1] && c._data[1] > c._data[2],
+	`[${c._data[0]},${c._data[1]},${c._data[2]}]`
 );
 
 // Contrast 200 pushes 200 brighter, 50 darker
 c = ctxFrom([200, 200, 200, 255, 50, 50, 50, 255]);
 e.applyFilter(c, {
-  id: "c",
-  name: "c",
-  type: "contrast",
-  parameters: { contrast: { name: "c", type: "number", default: 200 } },
-  canvasFunctions: ["applyContrast"],
+	id: 'c',
+	name: 'c',
+	type: 'contrast',
+	parameters: { contrast: { name: 'c', type: 'number', default: 200 } },
+	canvasFunctions: ['applyContrast']
 } as any);
-ok("contrast brightens highs", c._data[0] > 200, `${c._data[0]}`);
-ok("contrast darkens lows", c._data[4] < 50, `${c._data[4]}`);
+ok('contrast brightens highs', c._data[0] > 200, `${c._data[0]}`);
+ok('contrast darkens lows', c._data[4] < 50, `${c._data[4]}`);
 
 // Daltonize deut on red-vs-green shifts channels, stays finite
 c = ctxFrom([200, 40, 40, 255]);
 const before = [...c._data];
 e.applyFilter(c, {
-  id: "d",
-  name: "d",
-  type: "daltonize",
-  parameters: { mode: { name: "m", type: "number", default: 1 } },
-  canvasFunctions: ["applyDaltonize"],
+	id: 'd',
+	name: 'd',
+	type: 'daltonize',
+	parameters: { mode: { name: 'm', type: 'number', default: 1 } },
+	canvasFunctions: ['applyDaltonize']
 } as any);
-ok("daltonize finite", [...c._data].every(Number.isFinite));
+ok('daltonize finite', [...c._data].every(Number.isFinite));
 ok(
-  "daltonize shifts",
-  c._data[1] !== before[1] || c._data[2] !== before[2],
-  `[${c._data[0]},${c._data[1]},${c._data[2]}]`,
+	'daltonize shifts',
+	c._data[1] !== before[1] || c._data[2] !== before[2],
+	`[${c._data[0]},${c._data[1]},${c._data[2]}]`
 );
 
-console.log(pass ? "\nPASS" : "\nFAIL");
+console.log(pass ? '\nPASS' : '\nFAIL');
 process.exit(pass ? 0 : 1);
 ```
 
@@ -223,136 +223,136 @@ Delete the existing `builtinFilters` export entirely and add:
 ```ts
 // Premade one-click filters (fixed, not user-editable).
 export const premadeFilters: FilterConfig[] = [
-  {
-    id: "monochrome",
-    name: "Monochrome",
-    description: "Grayscale",
-    type: "vibrance",
-    parameters: {
-      vibrance: { name: "Vibrance", type: "number", default: -100 },
-    },
-    canvasFunctions: ["applyVibrance"],
-  },
-  {
-    id: "color-correction",
-    name: "Color Correction",
-    description: "Boost contrast and colour",
-    type: "composite",
-    parameters: {
-      contrast: { name: "Contrast", type: "number", default: 110 },
-      vibrance: { name: "Vibrance", type: "number", default: 15 },
-    },
-    canvasFunctions: ["applyContrast", "applyVibrance"],
-  },
-  {
-    id: "vintage",
-    name: "Vintage",
-    description: "Sepia tone",
-    type: "sepia",
-    parameters: {},
-    canvasFunctions: ["applySepia"],
-  },
-  {
-    id: "vibrant",
-    name: "Vibrant",
-    description: "Enhanced saturation",
-    type: "vibrance",
-    parameters: { vibrance: { name: "Vibrance", type: "number", default: 50 } },
-    canvasFunctions: ["applyVibrance"],
-  },
-  {
-    id: "protanopia",
-    name: "Protanopia (assist)",
-    description: "Colour-blind assist — red-weak",
-    type: "daltonize",
-    parameters: { mode: { name: "Mode", type: "number", default: 0 } },
-    canvasFunctions: ["applyDaltonize"],
-  },
-  {
-    id: "deuteranopia",
-    name: "Deuteranopia (assist)",
-    description: "Colour-blind assist — green-weak",
-    type: "daltonize",
-    parameters: { mode: { name: "Mode", type: "number", default: 1 } },
-    canvasFunctions: ["applyDaltonize"],
-  },
-  {
-    id: "tritanopia",
-    name: "Tritanopia (assist)",
-    description: "Colour-blind assist — blue-weak",
-    type: "daltonize",
-    parameters: { mode: { name: "Mode", type: "number", default: 2 } },
-    canvasFunctions: ["applyDaltonize"],
-  },
+	{
+		id: 'monochrome',
+		name: 'Monochrome',
+		description: 'Grayscale',
+		type: 'vibrance',
+		parameters: {
+			vibrance: { name: 'Vibrance', type: 'number', default: -100 }
+		},
+		canvasFunctions: ['applyVibrance']
+	},
+	{
+		id: 'color-correction',
+		name: 'Color Correction',
+		description: 'Boost contrast and colour',
+		type: 'composite',
+		parameters: {
+			contrast: { name: 'Contrast', type: 'number', default: 110 },
+			vibrance: { name: 'Vibrance', type: 'number', default: 15 }
+		},
+		canvasFunctions: ['applyContrast', 'applyVibrance']
+	},
+	{
+		id: 'vintage',
+		name: 'Vintage',
+		description: 'Sepia tone',
+		type: 'sepia',
+		parameters: {},
+		canvasFunctions: ['applySepia']
+	},
+	{
+		id: 'vibrant',
+		name: 'Vibrant',
+		description: 'Enhanced saturation',
+		type: 'vibrance',
+		parameters: { vibrance: { name: 'Vibrance', type: 'number', default: 50 } },
+		canvasFunctions: ['applyVibrance']
+	},
+	{
+		id: 'protanopia',
+		name: 'Protanopia (assist)',
+		description: 'Colour-blind assist — red-weak',
+		type: 'daltonize',
+		parameters: { mode: { name: 'Mode', type: 'number', default: 0 } },
+		canvasFunctions: ['applyDaltonize']
+	},
+	{
+		id: 'deuteranopia',
+		name: 'Deuteranopia (assist)',
+		description: 'Colour-blind assist — green-weak',
+		type: 'daltonize',
+		parameters: { mode: { name: 'Mode', type: 'number', default: 1 } },
+		canvasFunctions: ['applyDaltonize']
+	},
+	{
+		id: 'tritanopia',
+		name: 'Tritanopia (assist)',
+		description: 'Colour-blind assist — blue-weak',
+		type: 'daltonize',
+		parameters: { mode: { name: 'Mode', type: 'number', default: 2 } },
+		canvasFunctions: ['applyDaltonize']
+	}
 ];
 
 // Parameter descriptors for the custom editor's four adjustment groups.
 export const customFilterParameters = {
-  red: {
-    name: "Red",
-    type: "number" as const,
-    min: 0,
-    max: 255,
-    default: 255,
-    step: 1,
-  },
-  green: {
-    name: "Green",
-    type: "number" as const,
-    min: 0,
-    max: 255,
-    default: 255,
-    step: 1,
-  },
-  blue: {
-    name: "Blue",
-    type: "number" as const,
-    min: 0,
-    max: 255,
-    default: 255,
-    step: 1,
-  },
-  gamma: {
-    name: "Gamma",
-    type: "number" as const,
-    min: 0.1,
-    max: 5,
-    default: 1,
-    step: 0.1,
-  },
-  vibrance: {
-    name: "Vibrance",
-    type: "number" as const,
-    min: -100,
-    max: 100,
-    default: 0,
-    step: 1,
-    unit: "%",
-  },
-  temperature: {
-    name: "Temperature",
-    type: "number" as const,
-    min: 2000,
-    max: 10000,
-    default: 6500,
-    step: 100,
-    unit: "K",
-  },
-  tint: {
-    name: "Tint",
-    type: "number" as const,
-    min: -100,
-    max: 100,
-    default: 0,
-    step: 1,
-  },
+	red: {
+		name: 'Red',
+		type: 'number' as const,
+		min: 0,
+		max: 255,
+		default: 255,
+		step: 1
+	},
+	green: {
+		name: 'Green',
+		type: 'number' as const,
+		min: 0,
+		max: 255,
+		default: 255,
+		step: 1
+	},
+	blue: {
+		name: 'Blue',
+		type: 'number' as const,
+		min: 0,
+		max: 255,
+		default: 255,
+		step: 1
+	},
+	gamma: {
+		name: 'Gamma',
+		type: 'number' as const,
+		min: 0.1,
+		max: 5,
+		default: 1,
+		step: 0.1
+	},
+	vibrance: {
+		name: 'Vibrance',
+		type: 'number' as const,
+		min: -100,
+		max: 100,
+		default: 0,
+		step: 1,
+		unit: '%'
+	},
+	temperature: {
+		name: 'Temperature',
+		type: 'number' as const,
+		min: 2000,
+		max: 10000,
+		default: 6500,
+		step: 100,
+		unit: 'K'
+	},
+	tint: {
+		name: 'Tint',
+		type: 'number' as const,
+		min: -100,
+		max: 100,
+		default: 0,
+		step: 1
+	}
 };
 
 export const CUSTOM_FILTER_FUNCTIONS = [
-  "applyRgbAdjustment",
-  "applyGammaCorrection",
-  "applyVibrance",
-  "applyWhiteBalance",
+	'applyRgbAdjustment',
+	'applyGammaCorrection',
+	'applyVibrance',
+	'applyWhiteBalance'
 ];
 ```
 
@@ -384,28 +384,20 @@ git commit -m "feat(filters): define premade filters and custom editor params"
 
 ```ts
 const validFunctions = [
-  "applyRgbAdjustment",
-  "applyGammaCorrection",
-  "applyVibrance",
-  "applyWhiteBalance",
-  "applyContrast",
-  "applySepia",
-  "applyDaltonize",
+	'applyRgbAdjustment',
+	'applyGammaCorrection',
+	'applyVibrance',
+	'applyWhiteBalance',
+	'applyContrast',
+	'applySepia',
+	'applyDaltonize'
 ];
 ```
 
 - [ ] **Step 2: Extend `isValidType`**
 
 ```ts
-const validTypes = [
-  "rgb",
-  "gamma",
-  "vibrance",
-  "white-balance",
-  "composite",
-  "sepia",
-  "daltonize",
-];
+const validTypes = ['rgb', 'gamma', 'vibrance', 'white-balance', 'composite', 'sepia', 'daltonize'];
 ```
 
 - [ ] **Step 3: Commit**
@@ -493,34 +485,34 @@ git commit -m "feat(filters): custom filter library storage"
 - [ ] **Step 1: Replace file contents**
 
 ```ts
-import { writable, type Writable } from "svelte/store";
-import { comicStorage } from "$lib/storage/comicStorage";
-import type { FilterConfig } from "../../types/filterConfig.js";
+import { writable, type Writable } from 'svelte/store';
+import { comicStorage } from '$lib/storage/comicStorage';
+import type { FilterConfig } from '../../types/filterConfig.js';
 
 export {
-  premadeFilters,
-  customFilterParameters,
-  CUSTOM_FILTER_FUNCTIONS,
-} from "../../types/filterConfig.js";
-export type { FilterConfig } from "../../types/filterConfig.js";
+	premadeFilters,
+	customFilterParameters,
+	CUSTOM_FILTER_FUNCTIONS
+} from '../../types/filterConfig.js';
+export type { FilterConfig } from '../../types/filterConfig.js';
 
 // Global, reusable custom filter library (persisted in IndexedDB settings).
 const createCustomFilterStore = () => {
-  const { subscribe, set }: Writable<FilterConfig[]> = writable([]);
-  return {
-    subscribe,
-    async init() {
-      set(await comicStorage.getCustomFilters());
-    },
-    async save(config: FilterConfig) {
-      await comicStorage.saveCustomFilter(config);
-      set(await comicStorage.getCustomFilters());
-    },
-    async remove(id: string) {
-      await comicStorage.deleteCustomFilter(id);
-      set(await comicStorage.getCustomFilters());
-    },
-  };
+	const { subscribe, set }: Writable<FilterConfig[]> = writable([]);
+	return {
+		subscribe,
+		async init() {
+			set(await comicStorage.getCustomFilters());
+		},
+		async save(config: FilterConfig) {
+			await comicStorage.saveCustomFilter(config);
+			set(await comicStorage.getCustomFilters());
+		},
+		async remove(id: string) {
+			await comicStorage.deleteCustomFilter(id);
+			set(await comicStorage.getCustomFilters());
+		}
+	};
 };
 
 export const customFilterStore = createCustomFilterStore();
@@ -550,79 +542,103 @@ git commit -m "feat(filters): reactive custom filter library store"
 
 ```svelte
 <script lang="ts">
-  import { premadeFilters } from '$lib/store/filterStore';
-  import type { FilterConfig } from '$lib/store/filterStore';
+	import { premadeFilters } from '$lib/store/filterStore';
+	import type { FilterConfig } from '$lib/store/filterStore';
 
-  export let activeConfig: FilterConfig | null = null;
-  export let customFilters: FilterConfig[] = [];
-  export let onSelect: (config: FilterConfig | null) => void;
-  export let onEdit: (config: FilterConfig) => void;
-  export let onDelete: (id: string) => void;
-  export let onOpenEditor: () => void;
+	export let activeConfig: FilterConfig | null = null;
+	export let customFilters: FilterConfig[] = [];
+	export let onSelect: (config: FilterConfig | null) => void;
+	export let onEdit: (config: FilterConfig) => void;
+	export let onDelete: (id: string) => void;
+	export let onOpenEditor: () => void;
 
-  let isMenuOpen = false;
-  const toggleMenu = () => (isMenuOpen = !isMenuOpen);
-  function pick(config: FilterConfig | null) { onSelect(config); isMenuOpen = false; }
-  function edit(config: FilterConfig) { onEdit(config); isMenuOpen = false; }
-  function create() { onOpenEditor(); isMenuOpen = false; }
+	let isMenuOpen = false;
+	const toggleMenu = () => (isMenuOpen = !isMenuOpen);
+	function pick(config: FilterConfig | null) {
+		onSelect(config);
+		isMenuOpen = false;
+	}
+	function edit(config: FilterConfig) {
+		onEdit(config);
+		isMenuOpen = false;
+	}
+	function create() {
+		onOpenEditor();
+		isMenuOpen = false;
+	}
 </script>
 ```
 
 - [ ] **Step 2: Replace the menu markup** (the `{#if isMenuOpen}` block)
 
 ```svelte
-  {#if isMenuOpen}
-    <div class="filter-menu">
-      <ul>
-        <li><button class:active={!activeConfig} on:click={() => pick(null)}>None</button></li>
-        <li class="section">Premade</li>
-        {#each premadeFilters as filter (filter.id)}
-          <li>
-            <button class:active={activeConfig?.id === filter.id} on:click={() => pick(structuredClone(filter))}>
-              {filter.name}
-            </button>
-          </li>
-        {/each}
-        {#if customFilters.length}
-          <li class="section">My Filters</li>
-          {#each customFilters as filter (filter.id)}
-            <li class="custom-row">
-              <button class="custom-name" class:active={activeConfig?.id === filter.id} on:click={() => pick(structuredClone(filter))}>
-                {filter.name}
-              </button>
-              <button class="icon" title="Edit" on:click|stopPropagation={() => edit(filter)}>✎</button>
-              <button class="icon" title="Delete" on:click|stopPropagation={() => onDelete(filter.id)}>🗑</button>
-            </li>
-          {/each}
-        {/if}
-        <li class="divider"></li>
-        <li><button on:click={create}>⚙️ Create Custom Filter</button></li>
-      </ul>
-    </div>
-  {/if}
+{#if isMenuOpen}
+	<div class="filter-menu">
+		<ul>
+			<li><button class:active={!activeConfig} on:click={() => pick(null)}>None</button></li>
+			<li class="section">Premade</li>
+			{#each premadeFilters as filter (filter.id)}
+				<li>
+					<button
+						class:active={activeConfig?.id === filter.id}
+						on:click={() => pick(structuredClone(filter))}
+					>
+						{filter.name}
+					</button>
+				</li>
+			{/each}
+			{#if customFilters.length}
+				<li class="section">My Filters</li>
+				{#each customFilters as filter (filter.id)}
+					<li class="custom-row">
+						<button
+							class="custom-name"
+							class:active={activeConfig?.id === filter.id}
+							on:click={() => pick(structuredClone(filter))}
+						>
+							{filter.name}
+						</button>
+						<button class="icon" title="Edit" on:click|stopPropagation={() => edit(filter)}>
+							✎
+						</button>
+						<button
+							class="icon"
+							title="Delete"
+							on:click|stopPropagation={() => onDelete(filter.id)}
+						>
+							🗑
+						</button>
+					</li>
+				{/each}
+			{/if}
+			<li class="divider"></li>
+			<li><button on:click={create}>⚙️ Create Custom Filter</button></li>
+		</ul>
+	</div>
+{/if}
 ```
 
 - [ ] **Step 3: Add styles for `.section`, `.custom-row`, `.custom-name`, `.icon`** (append to `<style>`)
 
 ```css
 .filter-menu .section {
-  padding: 0.4rem 1rem 0.15rem;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #888;
+	padding: 0.4rem 1rem 0.15rem;
+	font-size: 0.7rem;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: #888;
 }
 .filter-menu .custom-row {
-  display: flex;
-  align-items: center;
+	display: flex;
+	align-items: center;
 }
 .filter-menu .custom-row .custom-name {
-  flex: 1;
+	flex: 1;
 }
 .filter-menu .custom-row .icon {
-  width: auto;
-  padding: 0.5rem 0.5rem;
-  font-size: 0.85rem;
+	width: auto;
+	padding: 0.5rem 0.5rem;
+	font-size: 0.85rem;
 }
 ```
 
@@ -655,124 +671,141 @@ git commit -m "feat(filters): premade + custom library menu"
 
 ```svelte
 <script lang="ts">
-  import { customFilterParameters, CUSTOM_FILTER_FUNCTIONS } from '$lib/store/filterStore';
-  import type { FilterConfig } from '../../types/filterConfig';
-  import { configValidator } from '$lib/services/configValidator';
-  import { FilterEngine } from '$lib/services/filterEngine';
-  import { logger } from '$lib/services/logger';
+	import { customFilterParameters, CUSTOM_FILTER_FUNCTIONS } from '$lib/store/filterStore';
+	import type { FilterConfig } from '../../types/filterConfig';
+	import { configValidator } from '$lib/services/configValidator';
+	import { FilterEngine } from '$lib/services/filterEngine';
+	import { logger } from '$lib/services/logger';
 
-  export let open = false;
-  export let initialConfig: FilterConfig | null = null;
-  export let previewBlob: Blob | null = null;
-  export let onApply: (config: FilterConfig | null) => void;
-  export let onSave: (config: FilterConfig) => void;
-  export let onDelete: (id: string) => void;
-  export let onClose: () => void;
+	export let open = false;
+	export let initialConfig: FilterConfig | null = null;
+	export let previewBlob: Blob | null = null;
+	export let onApply: (config: FilterConfig | null) => void;
+	export let onSave: (config: FilterConfig) => void;
+	export let onDelete: (id: string) => void;
+	export let onClose: () => void;
 
-  const engine = new FilterEngine();
+	const engine = new FilterEngine();
 
-  type Params = Record<string, number>;
-  let name = '';
-  let params: Params = defaults();
-  let editingId: string | null = null;
-  let previewCanvas: HTMLCanvasElement;
-  let previewBitmap: ImageBitmap | null = null;
+	type Params = Record<string, number>;
+	let name = '';
+	let params: Params = defaults();
+	let editingId: string | null = null;
+	let previewCanvas: HTMLCanvasElement;
+	let previewBitmap: ImageBitmap | null = null;
 
-  function defaults(): Params {
-    const p: Params = {};
-    for (const [k, d] of Object.entries(customFilterParameters)) p[k] = d.default;
-    return p;
-  }
+	function defaults(): Params {
+		const p: Params = {};
+		for (const [k, d] of Object.entries(customFilterParameters)) p[k] = d.default;
+		return p;
+	}
 
-  // Seed on open; close() resets, so each open re-seeds cleanly.
-  $: if (open && editingId === null && name === '' && initialConfig) {
-    editingId = initialConfig.id.startsWith('custom-') ? initialConfig.id : null;
-    name = initialConfig.name;
-    const seeded = defaults();
-    for (const k of Object.keys(seeded)) {
-      const v = initialConfig.parameters[k]?.default;
-      if (typeof v === 'number') seeded[k] = v;
-    }
-    params = seeded;
-  }
+	// Seed on open; close() resets, so each open re-seeds cleanly.
+	$: if (open && editingId === null && name === '' && initialConfig) {
+		editingId = initialConfig.id.startsWith('custom-') ? initialConfig.id : null;
+		name = initialConfig.name;
+		const seeded = defaults();
+		for (const k of Object.keys(seeded)) {
+			const v = initialConfig.parameters[k]?.default;
+			if (typeof v === 'number') seeded[k] = v;
+		}
+		params = seeded;
+	}
 
-  const SECTIONS: { title: string; keys: string[] }[] = [
-    { title: 'RGB Channels', keys: ['red', 'green', 'blue'] },
-    { title: 'Gamma', keys: ['gamma'] },
-    { title: 'Vibrance', keys: ['vibrance'] },
-    { title: 'White Balance', keys: ['temperature', 'tint'] },
-  ];
+	const SECTIONS: { title: string; keys: string[] }[] = [
+		{ title: 'RGB Channels', keys: ['red', 'green', 'blue'] },
+		{ title: 'Gamma', keys: ['gamma'] },
+		{ title: 'Vibrance', keys: ['vibrance'] },
+		{ title: 'White Balance', keys: ['temperature', 'tint'] }
+	];
 
-  function buildConfig(): FilterConfig {
-    const parameters: FilterConfig['parameters'] = {};
-    for (const [k, d] of Object.entries(customFilterParameters)) {
-      parameters[k] = { ...d, default: params[k] };
-    }
-    return {
-      id: editingId ?? `custom-${crypto.randomUUID()}`,
-      name: name.trim() || 'Custom Filter',
-      description: 'User-defined filter',
-      type: 'composite',
-      parameters,
-      canvasFunctions: CUSTOM_FILTER_FUNCTIONS,
-    };
-  }
+	function buildConfig(): FilterConfig {
+		const parameters: FilterConfig['parameters'] = {};
+		for (const [k, d] of Object.entries(customFilterParameters)) {
+			parameters[k] = { ...d, default: params[k] };
+		}
+		return {
+			id: editingId ?? `custom-${crypto.randomUUID()}`,
+			name: name.trim() || 'Custom Filter',
+			description: 'User-defined filter',
+			type: 'composite',
+			parameters,
+			canvasFunctions: CUSTOM_FILTER_FUNCTIONS
+		};
+	}
 
-  function applyFilter() { onApply(buildConfig()); close(); }
+	function applyFilter() {
+		onApply(buildConfig());
+		close();
+	}
 
-  function save() {
-    if (!name.trim()) { alert('Please name your filter before saving.'); return; }
-    const config = buildConfig();
-    const validation = configValidator.validate(config);
-    if (!validation.valid) { alert(`Invalid filter:\n${validation.errors.join('\n')}`); return; }
-    onSave(config);
-    logger.info('FilterEditor', `Saved filter: ${config.name}`);
-    close();
-  }
+	function save() {
+		if (!name.trim()) {
+			alert('Please name your filter before saving.');
+			return;
+		}
+		const config = buildConfig();
+		const validation = configValidator.validate(config);
+		if (!validation.valid) {
+			alert(`Invalid filter:\n${validation.errors.join('\n')}`);
+			return;
+		}
+		onSave(config);
+		logger.info('FilterEditor', `Saved filter: ${config.name}`);
+		close();
+	}
 
-  function remove() {
-    if (!editingId) return;
-    if (!confirm(`Delete filter "${name}"?`)) return;
-    onDelete(editingId);
-    close();
-  }
+	function remove() {
+		if (!editingId) return;
+		if (!confirm(`Delete filter "${name}"?`)) return;
+		onDelete(editingId);
+		close();
+	}
 
-  function close() {
-    name = '';
-    params = defaults();
-    editingId = null;
-    onClose();
-  }
+	function close() {
+		name = '';
+		params = defaults();
+		editingId = null;
+		onClose();
+	}
 
-  // Preview: render the current page (or a synthetic pattern) with the filter.
-  $: if (open && previewCanvas) drawPreview(params, previewBlob);
+	// Preview: render the current page (or a synthetic pattern) with the filter.
+	$: if (open && previewCanvas) drawPreview(params, previewBlob);
 
-  async function drawPreview(_p: Params, blob: Blob | null) {
-    const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    const size = 150;
-    previewCanvas.width = size;
-    previewCanvas.height = size;
+	async function drawPreview(_p: Params, blob: Blob | null) {
+		const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
+		if (!ctx) return;
+		const size = 150;
+		previewCanvas.width = size;
+		previewCanvas.height = size;
 
-    if (blob) {
-      if (!previewBitmap) {
-        try { previewBitmap = await createImageBitmap(blob); } catch { previewBitmap = null; }
-      }
-    }
-    if (previewBitmap) {
-      const s = Math.min(previewBitmap.width, previewBitmap.height);
-      ctx.drawImage(previewBitmap, 0, 0, s, s, 0, 0, size, size);
-    } else {
-      const grad = ctx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, '#ff6600'); grad.addColorStop(0.5, '#3366ff'); grad.addColorStop(1, '#33cc66');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
-      ctx.fillStyle = '#fff'; ctx.fillRect(45, 45, 60, 60);
-    }
-    engine.applyFilter(ctx, buildConfig());
-  }
+		if (blob) {
+			if (!previewBitmap) {
+				try {
+					previewBitmap = await createImageBitmap(blob);
+				} catch {
+					previewBitmap = null;
+				}
+			}
+		}
+		if (previewBitmap) {
+			const s = Math.min(previewBitmap.width, previewBitmap.height);
+			ctx.drawImage(previewBitmap, 0, 0, s, s, 0, 0, size, size);
+		} else {
+			const grad = ctx.createLinearGradient(0, 0, size, size);
+			grad.addColorStop(0, '#ff6600');
+			grad.addColorStop(0.5, '#3366ff');
+			grad.addColorStop(1, '#33cc66');
+			ctx.fillStyle = grad;
+			ctx.fillRect(0, 0, size, size);
+			ctx.fillStyle = '#fff';
+			ctx.fillRect(45, 45, 60, 60);
+		}
+		engine.applyFilter(ctx, buildConfig());
+	}
 
-  // Drop the cached bitmap when the source changes or the editor closes.
-  $: if (!open) previewBitmap = null;
+	// Drop the cached bitmap when the source changes or the editor closes.
+	$: if (!open) previewBitmap = null;
 </script>
 ```
 
@@ -780,50 +813,50 @@ git commit -m "feat(filters): premade + custom library menu"
 
 ```svelte
 <div class="filter-editor-overlay" class:hidden={!open}>
-  <div class="filter-editor">
-    <div class="editor-header">
-      <h3>{editingId ? 'Edit Filter' : 'Custom Filter'}</h3>
-      <button class="close" on:click={close} aria-label="Close editor">✕</button>
-    </div>
+	<div class="filter-editor">
+		<div class="editor-header">
+			<h3>{editingId ? 'Edit Filter' : 'Custom Filter'}</h3>
+			<button class="close" on:click={close} aria-label="Close editor">✕</button>
+		</div>
 
-    <label class="name-field">
-      <span>Name</span>
-      <input type="text" bind:value={name} placeholder="My Filter" />
-    </label>
+		<label class="name-field">
+			<span>Name</span>
+			<input type="text" bind:value={name} placeholder="My Filter" />
+		</label>
 
-    {#each SECTIONS as section (section.title)}
-      <div class="section">
-        <h4>{section.title}</h4>
-        {#each section.keys as key (key)}
-          <div class="parameter-row">
-            <label for={`p-${key}`}>{customFilterParameters[key].name}</label>
-            <input
-              id={`p-${key}`}
-              type="range"
-              min={customFilterParameters[key].min}
-              max={customFilterParameters[key].max}
-              step={customFilterParameters[key].step}
-              bind:value={params[key]}
-            />
-            <span class="value-display">{params[key]}{customFilterParameters[key].unit ?? ''}</span>
-          </div>
-        {/each}
-      </div>
-    {/each}
+		{#each SECTIONS as section (section.title)}
+			<div class="section">
+				<h4>{section.title}</h4>
+				{#each section.keys as key (key)}
+					<div class="parameter-row">
+						<label for={`p-${key}`}>{customFilterParameters[key].name}</label>
+						<input
+							id={`p-${key}`}
+							type="range"
+							min={customFilterParameters[key].min}
+							max={customFilterParameters[key].max}
+							step={customFilterParameters[key].step}
+							bind:value={params[key]}
+						/>
+						<span class="value-display">{params[key]}{customFilterParameters[key].unit ?? ''}</span>
+					</div>
+				{/each}
+			</div>
+		{/each}
 
-    <div class="preview-section">
-      <h4>Preview</h4>
-      <canvas bind:this={previewCanvas} width="150" height="150"></canvas>
-    </div>
+		<div class="preview-section">
+			<h4>Preview</h4>
+			<canvas bind:this={previewCanvas} width="150" height="150"></canvas>
+		</div>
 
-    <div class="actions">
-      <button on:click={applyFilter}>Apply</button>
-      <button on:click={save} class="primary">Save</button>
-      {#if editingId}
-        <button on:click={remove} class="danger">Delete</button>
-      {/if}
-    </div>
-  </div>
+		<div class="actions">
+			<button on:click={applyFilter}>Apply</button>
+			<button on:click={save} class="primary">Save</button>
+			{#if editingId}
+				<button on:click={remove} class="danger">Delete</button>
+			{/if}
+		</div>
+	</div>
 </div>
 ```
 
@@ -831,37 +864,37 @@ git commit -m "feat(filters): premade + custom library menu"
 
 ```css
 .name-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 1rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin-bottom: 1rem;
 }
 .name-field span {
-  font-size: 0.8rem;
-  color: #d1d1d1;
+	font-size: 0.8rem;
+	color: #d1d1d1;
 }
 .name-field input {
-  padding: 0.5rem;
-  border-radius: 6px;
-  border: 1px solid #444;
-  background: #2a2a2a;
-  color: #f5f5f5;
+	padding: 0.5rem;
+	border-radius: 6px;
+	border: 1px solid #444;
+	background: #2a2a2a;
+	color: #f5f5f5;
 }
 .section h4 {
-  margin: 0 0 0.5rem;
-  color: #ff8533;
-  font-size: 0.95rem;
+	margin: 0 0 0.5rem;
+	color: #ff8533;
+	font-size: 0.95rem;
 }
 .section {
-  margin-bottom: 1rem;
+	margin-bottom: 1rem;
 }
 .editor-header .close {
-  background: #333;
-  border: 1px solid #444;
-  color: #f5f5f5;
-  border-radius: 4px;
-  cursor: pointer;
-  padding: 0.3rem 0.6rem;
+	background: #333;
+	border: 1px solid #444;
+	color: #f5f5f5;
+	border-radius: 4px;
+	cursor: pointer;
+	padding: 0.3rem 0.6rem;
 }
 ```
 
@@ -893,8 +926,8 @@ git commit -m "feat(filters): editor with name, four groups, preview, save/apply
 - [ ] **Step 1: Update imports** (replace the `builtinFilters` import line)
 
 ```svelte
-  import { premadeFilters, customFilterStore } from '$lib/store/filterStore';
-  import type { FilterConfig } from '$lib/store/filterStore';
+import {(premadeFilters, customFilterStore)} from '$lib/store/filterStore'; import type {FilterConfig}
+from '$lib/store/filterStore';
 ```
 
 - [ ] **Step 2: Update state + handlers** (replace the current filter state/functions)
@@ -957,33 +990,32 @@ git commit -m "feat(filters): editor with name, four groups, preview, save/apply
 - [ ] **Step 3: Init the library store on mount** (inside existing `onMount`)
 
 ```svelte
-    window.addEventListener('filter-editor-toggle', handleEditorToggle);
-    window.addEventListener('apply-filter', handleApplyFilterEvent);
-    await customFilterStore.init();
-    await loadCustomFilter();
+window.addEventListener('filter-editor-toggle', handleEditorToggle);
+window.addEventListener('apply-filter', handleApplyFilterEvent); await customFilterStore.init();
+await loadCustomFilter();
 ```
 
 - [ ] **Step 4: Update the markup** (FilterButton + FilterEditor)
 
 ```svelte
-	<FilterButton
-		activeConfig={customFilterConfig}
-		customFilters={$customFilterStore}
-		onSelect={applyFilterConfig}
-		onEdit={(c) => openEditorWith(c)}
-		onDelete={deleteCustom}
-		onOpenEditor={() => openEditorWith(null)}
-	/>
+<FilterButton
+	activeConfig={customFilterConfig}
+	customFilters={$customFilterStore}
+	onSelect={applyFilterConfig}
+	onEdit={(c) => openEditorWith(c)}
+	onDelete={deleteCustom}
+	onOpenEditor={() => openEditorWith(null)}
+/>
 
-	<FilterEditor
-		open={isEditorOpen}
-		initialConfig={editorInitial}
-		{previewBlob}
-		onApply={applyFilterConfig}
-		onSave={saveCustom}
-		onDelete={deleteCustom}
-		onClose={() => (isEditorOpen = false)}
-	/>
+<FilterEditor
+	open={isEditorOpen}
+	initialConfig={editorInitial}
+	{previewBlob}
+	onApply={applyFilterConfig}
+	onSave={saveCustom}
+	onDelete={deleteCustom}
+	onClose={() => (isEditorOpen = false)}
+/>
 ```
 
 - [ ] **Step 5: Type-check + lint**
@@ -1016,7 +1048,7 @@ git commit -m "feat(filters): wire premade + custom library into reader"
 Replace `import { builtinFilters } ...` with:
 
 ```ts
-import { premadeFilters } from "../../types/filterConfig.js";
+import { premadeFilters } from '../../types/filterConfig.js';
 ```
 
 And in the digit match block:
@@ -1024,13 +1056,11 @@ And in the digit match block:
 ```ts
 const digitMatch = event.code.match(/^Digit([1-7])$/);
 if (digitMatch) {
-  event.preventDefault();
-  const filter = premadeFilters[Number(digitMatch[1]) - 1];
-  if (filter) {
-    window.dispatchEvent(
-      new CustomEvent("apply-filter", { detail: { filterId: filter.id } }),
-    );
-  }
+	event.preventDefault();
+	const filter = premadeFilters[Number(digitMatch[1]) - 1];
+	if (filter) {
+		window.dispatchEvent(new CustomEvent('apply-filter', { detail: { filterId: filter.id } }));
+	}
 }
 ```
 

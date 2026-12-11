@@ -13,7 +13,8 @@
 
 	export let comic: ComicBook;
 	export let onExtractPage: (index: number) => Promise<Blob>;
-	export const onShowUi: (autoHide: boolean) => void = () => {};
+	export let onToggleUi: () => void;
+	export let onHideUi: () => void;
 	export let customFilterConfig: FilterConfig | null = null;
 
 	let container: HTMLDivElement;
@@ -32,9 +33,7 @@
 	// fit-height / original pages can exceed the viewport width, so allow
 	// horizontal scroll for them (and whenever zoomed past 1).
 	$: overflowX =
-		$viewSettings.zoomLevel > 1 || $viewSettings.fitMode !== 'fit-width'
-			? 'auto'
-			: 'hidden';
+		$viewSettings.zoomLevel > 1 || $viewSettings.fitMode !== 'fit-width' ? 'auto' : 'hidden';
 
 	// Per-page image sizing for the webtoon viewer, mirroring the page-mode fit
 	// options: fit-width fills the container width, fit-height sizes each page to
@@ -206,13 +205,13 @@
 				break;
 			case '+':
 			case '=':
-				viewSettings.update(s => ({ ...s, zoomLevel: Math.min(MAX_ZOOM, s.zoomLevel * 1.2) }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: Math.min(MAX_ZOOM, s.zoomLevel * 1.2) }));
 				break;
 			case '-':
-				viewSettings.update(s => ({ ...s, zoomLevel: Math.max(MIN_ZOOM, s.zoomLevel / 1.2) }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: Math.max(MIN_ZOOM, s.zoomLevel / 1.2) }));
 				break;
 			case '0':
-				viewSettings.update(s => ({ ...s, zoomLevel: 1 }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: 1 }));
 				break;
 		}
 	}
@@ -227,16 +226,81 @@
 		if (event.ctrlKey || event.metaKey) {
 			event.preventDefault();
 			const factor = event.deltaY > 0 ? 0.9 : 1.1;
-			viewSettings.update(s => ({
+			viewSettings.update((s) => ({
 				...s,
 				zoomLevel: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s.zoomLevel * factor))
 			}));
 		}
 	}
 
+	// Tap detection: a press that moves (native scroll, drag) or pinches is not a tap.
+	const TAP_MOVE_THRESHOLD = 6;
+	let pressStartX = 0;
+	let pressStartY = 0;
+	let pressStartScrollTop = 0;
+	let ignoreNextTap = false;
+	// Where an in-flight smooth tap-scroll is heading, so rapid taps chain from the
+	// target page instead of the mid-animation position. Cleared on scrollend.
+	let pendingScrollTop: number | null = null;
+
+	// Scroll so the next/previous comic page's top edge sits at the top of the
+	// viewport. Page positions come from the wrappers' offsetTop (relative to the
+	// scroll container), so pages taller than the screen are stepped whole.
+	function stepPage(direction: 1 | -1) {
+		const base = pendingScrollTop ?? container.scrollTop;
+		const tops = Array.from(
+			container.querySelectorAll<HTMLElement>('.page-wrapper'),
+			(el) => el.offsetTop
+		);
+		let target =
+			direction === 1
+				? (tops.find((top) => top > base + 2) ?? container.scrollHeight)
+				: (tops.findLast((top) => top < base - 2) ?? 0);
+		target = Math.max(0, Math.min(target, container.scrollHeight - container.clientHeight));
+		// No movement means no scrollend event to clear the pending target.
+		pendingScrollTop = Math.abs(target - container.scrollTop) < 1 ? null : target;
+		container.scrollTo({ top: target, behavior: 'smooth' });
+	}
+
+	function clearPendingScroll() {
+		pendingScrollTop = null;
+	}
+
+	// Same zones as page mode: left third steps back one comic page, right third
+	// forward one (swapped for RTL), middle toggles the toolbar.
+	function handleTap(event: MouseEvent) {
+		if (ignoreNextTap || Math.abs(container.scrollTop - pressStartScrollTop) > TAP_MOVE_THRESHOLD) {
+			ignoreNextTap = false;
+			return;
+		}
+
+		const rect = container.getBoundingClientRect();
+		const relativeX = event.clientX - rect.left;
+		const rtl = $viewSettings.readingDirection === 'rtl';
+
+		if (relativeX < rect.width / 3) {
+			stopScroll();
+			stepPage(rtl ? 1 : -1);
+			onHideUi();
+		} else if (relativeX > rect.width * (2 / 3)) {
+			stopScroll();
+			stepPage(rtl ? -1 : 1);
+			onHideUi();
+		} else {
+			onToggleUi();
+		}
+	}
+
 	function handlePointerDown(event: PointerEvent) {
 		pinchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		if (pinchPointers.size === 1) {
+			pressStartX = event.clientX;
+			pressStartY = event.clientY;
+			pressStartScrollTop = container.scrollTop;
+			ignoreNextTap = false;
+		}
 		if (pinchPointers.size === 2) {
+			ignoreNextTap = true;
 			const pts = Array.from(pinchPointers.values());
 			pinchStartDistance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
 			pinchStartZoom = $viewSettings.zoomLevel;
@@ -247,12 +311,21 @@
 	function handlePointerMove(event: PointerEvent) {
 		if (!pinchPointers.has(event.pointerId)) return;
 		pinchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > TAP_MOVE_THRESHOLD) {
+			ignoreNextTap = true;
+		}
 		if (!isPinching || pinchPointers.size < 2) return;
 		const pts = Array.from(pinchPointers.values());
 		const newDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-		if (pinchStartDistance === 0) { pinchStartDistance = newDist; return; }
-		const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchStartZoom * (newDist / pinchStartDistance)));
-		viewSettings.update(s => ({ ...s, zoomLevel: newZoom }));
+		if (pinchStartDistance === 0) {
+			pinchStartDistance = newDist;
+			return;
+		}
+		const newZoom = Math.min(
+			MAX_ZOOM,
+			Math.max(MIN_ZOOM, pinchStartZoom * (newDist / pinchStartDistance))
+		);
+		viewSettings.update((s) => ({ ...s, zoomLevel: newZoom }));
 	}
 
 	function handlePointerUp(event: PointerEvent) {
@@ -325,6 +398,7 @@
 		window.addEventListener('keyup', handleKeyup);
 		container.addEventListener('wheel', handleWheel, { passive: false });
 
+		container.addEventListener('scrollend', clearPendingScroll);
 		container.addEventListener('pointerdown', handlePointerDown);
 		container.addEventListener('pointermove', handlePointerMove);
 		container.addEventListener('pointerup', handlePointerUp);
@@ -345,6 +419,7 @@
 		window.removeEventListener('keyup', handleKeyup);
 		container?.removeEventListener('wheel', handleWheel);
 
+		container?.removeEventListener('scrollend', clearPendingScroll);
 		container?.removeEventListener('pointerdown', handlePointerDown);
 		container?.removeEventListener('pointermove', handlePointerMove);
 		container?.removeEventListener('pointerup', handlePointerUp);
@@ -352,16 +427,25 @@
 	});
 </script>
 
+<!-- Keyboard navigation is handled on window (handleKeydown); this click handler is the tap-zone equivalent. -->
+<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 <div
 	class="scroll-viewer"
 	bind:this={container}
 	style="overflow-x: {overflowX};"
+	on:click={handleTap}
 >
 	<div class="pages">
 		{#each Array.from({ length: comic.totalPages }, (_, i) => i) as i (i)}
 			<div class="page-wrapper" data-index={i}>
 				{#if pageUrls[i] && pageUrls[i] !== 'loading' && pageUrls[i] !== 'error'}
-					<img src={pageUrls[i]} alt="Page {i + 1}" loading="eager" style={imgStyle} />
+					<img
+						src={pageUrls[i]}
+						alt="Page {i + 1}"
+						loading="eager"
+						draggable="false"
+						style={imgStyle}
+					/>
 				{:else if pageUrls[i] === 'error'}
 					<div class="page-placeholder error"><span>!</span></div>
 				{:else}
@@ -381,6 +465,12 @@
 
 <style>
 	.scroll-viewer {
+		/* Rapid taps on the page zones must not select the page/help text or
+		   flash the mobile tap highlight. */
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+		-webkit-tap-highlight-color: transparent;
 		overflow-y: auto;
 		height: 100%;
 		width: 100%;

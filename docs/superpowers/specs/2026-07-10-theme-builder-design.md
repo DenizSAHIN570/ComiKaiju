@@ -51,32 +51,31 @@ These map to CSS custom properties `--color-<kebab>` (e.g. `--color-bg-main`, `-
 
 ```ts
 // src/lib/theme/themeSchema.ts
-export type ThemeMode = "light" | "dark" | "system";
-export type FontId =
-  "system-sans" | "system-serif" | "mono" | "rounded" | "humanist";
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type FontId = 'system-sans' | 'system-serif' | 'mono' | 'rounded' | 'humanist';
 
 export interface Palette {
-  primary: string;
-  secondary: string;
-  bgMain: string;
-  bgSurface: string;
-  bgSecondary: string;
-  textMain: string;
-  textSecondary: string;
-  textMuted: string;
-  border: string;
-  error: string;
-  success: string;
-  warning: string;
+	primary: string;
+	secondary: string;
+	bgMain: string;
+	bgSurface: string;
+	bgSecondary: string;
+	textMain: string;
+	textSecondary: string;
+	textMuted: string;
+	border: string;
+	error: string;
+	success: string;
+	warning: string;
 }
 
 export interface Theme {
-  id: string; // 'preset-default' | `custom-${uuid}`
-  name: string;
-  builtIn: boolean; // presets: read-only, cannot delete; "edit" clones
-  light: Palette;
-  dark: Palette;
-  font: FontId; // one font for the whole theme, both modes
+	id: string; // 'preset-default' | `custom-${uuid}`
+	name: string;
+	builtIn: boolean; // presets: read-only, cannot delete; "edit" clones
+	light: Palette;
+	dark: Palette;
+	font: FontId; // one font for the whole theme, both modes
 }
 ```
 

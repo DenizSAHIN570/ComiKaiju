@@ -13,11 +13,7 @@
 		type FontId
 	} from '#lib/theme/themeSchema.ts';
 	import FilterEditor from '#lib/ui/FilterEditor.svelte';
-	import {
-		customFilterStore,
-		premadeFilters,
-		type FilterConfig
-	} from '#lib/store/filterStore.ts';
+	import { customFilterStore, premadeFilters, type FilterConfig } from '#lib/store/filterStore.ts';
 	import { readerSettings, type FitMode } from '#lib/reader/readerSettings.ts';
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
 	import { directoryService } from '#lib/services/directoryService.ts';
@@ -244,7 +240,11 @@
 	const LAYOUTS: { id: Layout; label: string; desc: string }[] = [
 		{ id: 'ltr', label: 'Left to right', desc: 'Western comics — turn pages leftward to right' },
 		{ id: 'rtl', label: 'Right to left', desc: 'Manga — turn pages rightward to left' },
-		{ id: 'vertical', label: 'Vertical scroll', desc: 'Webtoon — continuous top-to-bottom scrolling' }
+		{
+			id: 'vertical',
+			label: 'Vertical scroll',
+			desc: 'Webtoon — continuous top-to-bottom scrolling'
+		}
 	];
 	function setLayout(id: Layout) {
 		if (id === 'vertical') readerSettings.update({ readingMode: 'vertical' });
@@ -307,11 +307,7 @@
 <div class="settings">
 	<nav class="snav">
 		{#each NAV as item (item.id)}
-			<button
-				type="button"
-				class:active={section === item.id}
-				onclick={() => (section = item.id)}
-			>
+			<button type="button" class:active={section === item.id} onclick={() => (section = item.id)}>
 				{item.label}
 			</button>
 		{/each}
@@ -368,11 +364,17 @@
 							<button
 								type="button"
 								class:sel={editMode === 'light'}
-								onclick={() => switchMode('light')}>Light</button
+								onclick={() => switchMode('light')}
 							>
-							<button type="button" class:sel={editMode === 'dark'} onclick={() => switchMode('dark')}
-								>Dark</button
+								Light
+							</button>
+							<button
+								type="button"
+								class:sel={editMode === 'dark'}
+								onclick={() => switchMode('dark')}
 							>
+								Dark
+							</button>
 						</div>
 					</div>
 
@@ -483,7 +485,9 @@
 								class:sel={reader.pageLayout === option.id}
 								aria-pressed={reader.pageLayout === option.id}
 								onclick={() => readerSettings.update({ pageLayout: option.id })}
-							>{option.label}</button>
+							>
+								{option.label}
+							</button>
 						{/each}
 					</div>
 				{/if}
@@ -505,7 +509,9 @@
 			<div class="fhead">
 				<div class="shead">
 					<h2>Filters</h2>
-					<p>Manage your reusable image filters. Custom filters appear in the reader's filter menu.</p>
+					<p>
+						Manage your reusable image filters. Custom filters appear in the reader's filter menu.
+					</p>
 				</div>
 				<button type="button" class="btn-primary" onclick={createFilter}>+ Create filter</button>
 			</div>

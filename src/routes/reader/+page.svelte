@@ -79,7 +79,9 @@
 				const expectedHash =
 					selectedComic.contentHash ?? (await comicStorage.getItem(selectedComic.id))?.contentHash;
 				if (!expectedHash || (await calculateHash(replacement)) !== expectedHash) {
-					throw new Error('This file differs from the original archive. Choose the original file to resume.');
+					throw new Error(
+						'This file differs from the original archive. Choose the original file to resume.'
+					);
 				}
 			}
 			if (attempt !== openAttempt) return;
@@ -225,7 +227,7 @@
 				<div class="actions">
 					<button type="button" onclick={() => loadArchive()}>Retry</button>
 					<button type="button" onclick={() => replacementInput?.click()}>Choose archive</button>
-				<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
+					<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
 				</div>
 				<input type="file" hidden bind:this={replacementInput} onchange={handleFileReload} />
 			{/if}

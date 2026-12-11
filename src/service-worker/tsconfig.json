@@ -1,4 +1,4 @@
 {
-  "extends": "$app/tsconfig/service-worker",
-  "include": ["index.ts"]
+	"extends": "$app/tsconfig/service-worker",
+	"include": ["index.ts"]
 }

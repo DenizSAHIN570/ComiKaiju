@@ -33,21 +33,21 @@ The shared visual system all three pages follow.
 
 Use these CSS custom properties exclusively for all chrome. Mapping matches `src/lib/theme/themeSchema.ts` / `src/app.css`.
 
-| Token | Role |
-|---|---|
-| `--color-primary` / `--color-primary-hover` | Accent (Primary/main) |
-| `--color-secondary` / `--color-secondary-hover` | Secondary (side) |
-| `--color-bg-main` | Background |
-| `--color-bg-surface` | Surface |
-| `--color-bg-secondary` | Inset |
-| `--color-text-main` | Text |
-| `--color-text-secondary` | Text (secondary) |
-| `--color-text-muted` | Text (muted) |
-| `--color-border` | Lines / Border |
-| `--color-status-error` | Error / delete |
-| `--color-status-success` | Success / accept |
-| `--color-status-warning` | Warning |
-| `--font-base` | Sans stack; a mono stack constant is used for mono accents |
+| Token                                           | Role                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| `--color-primary` / `--color-primary-hover`     | Accent (Primary/main)                                      |
+| `--color-secondary` / `--color-secondary-hover` | Secondary (side)                                           |
+| `--color-bg-main`                               | Background                                                 |
+| `--color-bg-surface`                            | Surface                                                    |
+| `--color-bg-secondary`                          | Inset                                                      |
+| `--color-text-main`                             | Text                                                       |
+| `--color-text-secondary`                        | Text (secondary)                                           |
+| `--color-text-muted`                            | Text (muted)                                               |
+| `--color-border`                                | Lines / Border                                             |
+| `--color-status-error`                          | Error / delete                                             |
+| `--color-status-success`                        | Success / accept                                           |
+| `--color-status-warning`                        | Warning                                                    |
+| `--font-base`                                   | Sans stack; a mono stack constant is used for mono accents |
 
 **Prohibited:** any hardcoded hex/named color in UI CSS, including `#000`/`#fff`, `color: white/black`, and `#000`-based shadows/overlays. Where a translucent tint is needed, derive it from a token via `color-mix(in srgb, var(--token) N%, transparent)`. This explicitly replaces the current offenders (navbar `#000` background, `#000` shadows, `color: white` in logo/placeholders/buttons/delete, and the black/white error-toast fills).
 
@@ -56,6 +56,7 @@ Use these CSS custom properties exclusively for all chrome. Mapping matches `src
 ## 3. Shared chrome
 
 ### 3.1 Masthead
+
 A three-column grid: **left nav**, **centered wordmark**, **right utilities** — over a hairline bottom rule.
 
 - **Wordmark:** "ComiKaiju" set in the **monospace stack, uppercase, letter-spaced (~0.32em)**. No bundled/pixel font is introduced in this work (a display face is a possible later enhancement, not part of this scope).
@@ -63,6 +64,7 @@ A three-column grid: **left nav**, **centered wordmark**, **right utilities** �
 - **Right utilities:** `Search`, `Add`, then the **menu button** (see 3.2).
 
 ### 3.2 Menu button (multipurpose)
+
 A single icon button (hamburger `☰`) at the far right replaces the old separate theme icon and settings gear. It opens a lean dropdown (flat paper surface, 1px border, 3px radius, subtle flat shadow) containing, top to bottom:
 
 1. **Appearance** — a segmented `☀ Light / ☾ Dark / ◐ System` mode switch (active = orange).
@@ -73,9 +75,11 @@ A single icon button (hamburger `☰`) at the far right replaces the old separat
 `Search` remains a separate bar action (not folded into the menu). Mode and theme are independent controls: a Theme carries both a light and dark palette; the mode selects which half renders — mirroring the existing Settings builder model.
 
 ### 3.3 Theme picker ordering
+
 The dropdown theme list always shows **exactly 3** entries, each with a 5-swatch preview (primary, secondary, bg-main, bg-surface, text-main), a `Preset`/`Yours` tag, and a check on the active theme.
 
 Ordering:
+
 - **No user-made themes:** the 3 **most-recently-used** themes.
 - **Has user-made themes:** **user themes first, newest-created first**, then most-recently-used themes fill any remaining slots up to 3.
 - **4+ user-made themes:** the list is entirely user themes, newest-created first, capped at 3 (presets drop off the quick list; still reachable via `Builder →`).
@@ -83,6 +87,7 @@ Ordering:
 Example (one custom theme just created): `Newsprint (Yours)` → `Default (last used)` → `Sepia (before that)`.
 
 ### 3.4 Footer
+
 Restored to the original content, restyled lean/centered:
 `© {year} ComiKaiju. Built for readers.` and a second line `Powered by Svelte.` (Svelte link in `--color-primary`). Muted text, hairline top rule.
 
@@ -93,11 +98,14 @@ Restored to the original content, restyled lean/centered:
 Top-to-bottom: **masthead → Continue band → "Jump back in" shelf → feature colophon → footer.**
 
 ### 4.1 Continue reading band
+
 Shown when a last-read comic exists.
+
 - The **page the reader left off on** fills the right ~62% of the band as a background image; a hard **gradient scrim fades it into clean `--color-bg-main`** on the left third (no blur — a paper-to-image gradient).
 - Left content: mono eyebrow `Continue reading`, large display title, mono sub `page X of N · left off <relative time>`, a single orange **progress line**, and CTAs: **▶ Resume** (primary) + **Library** (ghost).
 
 ### 4.2 "Jump back in" shelf (spine accordion)
+
 The signature interaction. Comics are shelved as **vertical slivers**; pointing at one opens it to its full cover while neighbors yield.
 
 - **Excludes** the comic currently shown in Continue (no duplication).
@@ -109,9 +117,11 @@ The signature interaction. Comics are shelved as **vertical slivers**; pointing 
 - Section header: `Jump back in` with `all N →` linking to Library.
 
 ### 4.3 Feature colophon (the "stealth" cards)
+
 The old Offline/Private/Fast feature cards, reborn as a **barely-there ruled 3-column strip** (no boxes, no icon tiles): each column has a mono kicker with an orange index (`01 Offline`, `02 Private`, `03 Fast`), a tight headline, and one calm sentence. Hairline dividers between columns; faint surface tint on hover.
 
 ### 4.4 First-run / empty state
+
 When the library is empty there is no Continue band, shelf, or preview of comics (we ship no default covers). The **masthead, feature colophon, and footer are identical** to the populated Home; only the middle changes to a **centered explanatory hero**:
 
 - Headline: **"Read your comics right in your browser"**, with the words **"Read"** and **"comics"** in `--color-secondary`.
@@ -134,6 +144,7 @@ When the library is empty there is no Continue band, shelf, or preview of comics
 ## 6. Add flow
 
 The `Add` action opens a **sheet/panel** (lean, flat) offering three routes, matching existing capabilities:
+
 1. **Import a file** — drag-drop target / file browse.
 2. **Import from link** — paste a direct download URL.
 3. **Sync a folder** — File System Access (Chrome/Edge; gracefully disabled/explained where unsupported).
@@ -181,6 +192,7 @@ Keep the existing structure (this page is already the most solid) and **restyle 
 ## 11. Reference mockups
 
 Interactive mockups produced during brainstorming live under `.superpowers/brainstorm/**/content/` (gitignored). The finalized set (visual source of truth):
+
 - `home-and-library-v2.html` — Home (populated) + Library full-cover grid
 - `menu-button-v3.html` — multipurpose menu + 3-item theme picker
 - `empty-home-v2.html` — first-run/empty Home (centered, highlighted headline, image-ready hero)

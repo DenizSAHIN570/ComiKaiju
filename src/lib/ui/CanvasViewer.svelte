@@ -18,8 +18,8 @@
 	export let comic: ComicBook;
 	export let onExtractPage: (index: number) => Promise<Blob>;
 	export let isUiVisible: boolean;
-	export let onShowUi: (autoHide: boolean) => void;
-	export let onHideUi: (force?: boolean) => void;
+	export let onToggleUi: () => void;
+	export let onHideUi: () => void;
 
 	let canvas: HTMLCanvasElement;
 	let ctx: CanvasRenderingContext2D | null = null;
@@ -31,8 +31,16 @@
 	let renderedLayout: PageLayout | undefined;
 	let mounted = false;
 	let pageRequest = 0;
-	// Request-owned object URLs, released when decoded or superseded.
+	// Object URLs of in-flight decodes, released once decoded (or on destroy).
 	const pendingImageUrls = new Set<string>();
+	// Decoded-page cache: the visible spread plus one spread either side, so a
+	// page turn draws immediately. In-flight decodes are shared, so flipping
+	// mid-load reuses the work instead of restarting it. Plain Maps: internal
+	// bookkeeping, never read reactively.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const decodedPages = new Map<number, HTMLImageElement>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const pendingDecodes = new Map<number, Promise<HTMLImageElement>>();
 
 	let isImageLoading = false;
 	let failedPages: number[] = [];
@@ -45,6 +53,10 @@
 	let lastPointerY = 0;
 
 	let ignoreNextTap = false;
+	// Where the current press started; moving past TAP_MOVE_THRESHOLD makes it a drag.
+	const TAP_MOVE_THRESHOLD = 6;
+	let pressStartX = 0;
+	let pressStartY = 0;
 
 	// Internal pointer bookkeeping for pinch handling — never read reactively, so
 	// a plain Map is intentional (no need for svelte/reactivity's SvelteMap).
@@ -65,7 +77,11 @@
 	let lastPage: number;
 
 	$: pageLayout = $viewSettings.pageLayout;
-	$: ({ first: firstPage, last: lastPage } = getPageRange($currentPageIndex, comic.totalPages, pageLayout));
+	$: ({ first: firstPage, last: lastPage } = getPageRange(
+		$currentPageIndex,
+		comic.totalPages,
+		pageLayout
+	));
 	$: if (mounted && comic) {
 		void loadCurrentPages(firstPage, lastPage, pageLayout);
 	}
@@ -102,8 +118,6 @@
 		canvas.addEventListener('pointerup', handlePointerUp);
 		canvas.addEventListener('pointercancel', handlePointerUp);
 		canvas.addEventListener('wheel', handleWheel, { passive: false });
-
-		onShowUi(true);
 	});
 
 	onDestroy(() => {
@@ -116,6 +130,8 @@
 		canvas?.removeEventListener('wheel', handleWheel);
 
 		activePointers.clear();
+		decodedPages.clear();
+		pendingDecodes.clear();
 		releaseImageUrls();
 	});
 
@@ -124,9 +140,8 @@
 		pendingImageUrls.clear();
 	}
 
-	async function decodePage(index: number, request: number) {
+	async function decodePage(index: number) {
 		const blob = await onExtractPage(index);
-		if (request !== pageRequest) throw new Error('Page request superseded');
 		const img = new Image();
 		const url = URL.createObjectURL(blob);
 		pendingImageUrls.add(url);
@@ -139,15 +154,54 @@
 		}
 	}
 
+	function getPage(index: number): Promise<HTMLImageElement> {
+		const cached = decodedPages.get(index);
+		if (cached) return Promise.resolve(cached);
+		let pending = pendingDecodes.get(index);
+		if (!pending) {
+			pending = decodePage(index)
+				.then((img) => {
+					decodedPages.set(index, img);
+					return img;
+				})
+				.finally(() => pendingDecodes.delete(index));
+			pendingDecodes.set(index, pending);
+		}
+		return pending;
+	}
+
+	// Keep only the visible spread and its neighbours, then warm the next
+	// spread (most likely turn) followed by the previous one.
+	async function preloadAround(first: number, last: number, layout: PageLayout) {
+		const count = comic.totalPages;
+		const next = last + 1 < count ? getPageRange(last + 1, count, layout) : null;
+		const prev = first > 0 ? getPageRange(first - 1, count, layout) : null;
+		const keepFrom = prev?.first ?? first;
+		const keepTo = next?.last ?? last;
+		for (const index of decodedPages.keys()) {
+			if (index < keepFrom || index > keepTo) decodedPages.delete(index);
+		}
+		for (const range of [next, prev]) {
+			if (!range) continue;
+			for (let index = range.first; index <= range.last; index++) {
+				try {
+					await getPage(index);
+				} catch (error) {
+					logger.warn('CanvasViewer', `Failed to preload page ${index}`, error);
+				}
+			}
+		}
+	}
+
 	async function loadCurrentPages(first: number, last: number, layout: PageLayout) {
 		if (first < 0 || last < first || last >= comic.totalPages) return;
 
 		const request = ++pageRequest;
-		releaseImageUrls();
-		isImageLoading = true;
-		failedPages = [];
 		const indexes = first === last ? [first] : [first, last];
-		const results = await Promise.allSettled(indexes.map((index) => decodePage(index, request)));
+		// Cached pages draw without flashing the loading overlay.
+		isImageLoading = indexes.some((index) => !decodedPages.has(index));
+		failedPages = [];
+		const results = await Promise.allSettled(indexes.map((index) => getPage(index)));
 		if (request !== pageRequest) return;
 
 		const nextImages: HTMLImageElement[] = [];
@@ -171,6 +225,7 @@
 		else drawCurrentImage();
 		failedPages = failures;
 		isImageLoading = false;
+		void preloadAround(first, last, layout);
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -239,9 +294,9 @@
 		isDragging = true;
 		lastPointerX = event.clientX;
 		lastPointerY = event.clientY;
+		pressStartX = event.clientX;
+		pressStartY = event.clientY;
 		ignoreNextTap = false;
-
-		onShowUi(true);
 	}
 
 	function handlePointerMove(event: PointerEvent) {
@@ -260,7 +315,7 @@
 		const deltaX = event.clientX - lastPointerX;
 		const deltaY = event.clientY - lastPointerY;
 
-		if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) {
+		if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > TAP_MOVE_THRESHOLD) {
 			ignoreNextTap = true;
 		}
 
@@ -293,7 +348,6 @@
 
 	function handleWheel(event: WheelEvent) {
 		event.preventDefault();
-		onShowUi(true);
 
 		if (event.ctrlKey || event.metaKey) {
 			const factor = event.deltaY > 0 ? 0.9 : 1.1;
@@ -336,19 +390,14 @@
 			return;
 		}
 
-		toggleUi();
-	}
-
-	function toggleUi() {
-		if (isUiVisible) onHideUi(true);
-		else onShowUi(false);
+		onToggleUi();
 	}
 
 	function handleContentKey(event: KeyboardEvent) {
 		if (shouldIgnoreReaderShortcut(event)) return;
 		if (event.key !== 'Enter' && event.key !== ' ') return;
 		event.preventDefault();
-		if (!event.repeat) toggleUi();
+		if (!event.repeat) onToggleUi();
 	}
 
 	function goToPreviousPage() {
@@ -505,21 +554,23 @@
 
 	function prepareRenderSource() {
 		const config = customFilterConfig;
-		renderSources = !config ? images : images.map((image) => {
-			const source = document.createElement('canvas');
-			source.width = image.naturalWidth;
-			source.height = image.naturalHeight;
-			const context = source.getContext('2d', { willReadFrequently: true });
-			if (!context) return image;
-			try {
-				context.drawImage(image, 0, 0);
-				filterEngine.applyFilter(context, config);
-				return source;
-			} catch (error) {
-				logger.warn('CanvasViewer', 'Failed to filter page', error);
-				return image;
-			}
-		});
+		renderSources = !config
+			? images
+			: images.map((image) => {
+					const source = document.createElement('canvas');
+					source.width = image.naturalWidth;
+					source.height = image.naturalHeight;
+					const context = source.getContext('2d', { willReadFrequently: true });
+					if (!context) return image;
+					try {
+						context.drawImage(image, 0, 0);
+						filterEngine.applyFilter(context, config);
+						return source;
+					} catch (error) {
+						logger.warn('CanvasViewer', 'Failed to filter page', error);
+						return image;
+					}
+				});
 	}
 
 	function handleResize() {
@@ -585,18 +636,21 @@
 		{/if}
 
 		<div class="help-overlay" class:hidden={!isUiVisible}>
-			<small>
-				<strong>Navigation:</strong> tap left/right or use arrow keys •
-				<strong>Zoom:</strong> pinch or scroll •
-				<strong>Pan:</strong> drag the page
-			</small>
+			<strong>Navigation:</strong> tap left/right or use arrow keys •
+			<strong>Zoom:</strong> pinch or scroll •
+			<strong>Pan:</strong> drag the page
 		</div>
 	</div>
 
 	{#if failedPages.length}
 		<div class="page-error">
-			<p role="alert">Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'} {failedPages.map((index) => index + 1).join(', ')}.</p>
-			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>Retry</button>
+			<p role="alert">
+				Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'}
+				{failedPages.map((index) => index + 1).join(', ')}.
+			</p>
+			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>
+				Retry
+			</button>
 		</div>
 	{/if}
 </div>
@@ -608,6 +662,12 @@
 	}
 
 	.viewer {
+		/* Rapid taps on the page zones must not select the page/help text or
+		   flash the mobile tap highlight. */
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+		-webkit-tap-highlight-color: transparent;
 		position: relative;
 		height: 100%;
 		width: 100%;
@@ -682,13 +742,17 @@
 	.help-overlay {
 		position: absolute;
 		left: 50%;
-		bottom: 1.5rem;
+		bottom: 2rem;
 		transform: translateX(-50%);
 		background: color-mix(in srgb, var(--color-bg-surface) 85%, transparent);
 		color: var(--color-text-secondary);
-		padding: 0.6rem 1rem;
+		padding: 1.1rem 2rem;
 		border-radius: 999px;
-		font-size: 0.75rem;
+		font-size: 1.3rem;
+		line-height: 1.5;
+		text-align: center;
+		max-width: calc(100% - 2rem);
+		width: max-content;
 		box-shadow: 0 6px 18px color-mix(in srgb, var(--color-bg-main) 45%, transparent);
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 8%, transparent);
 		pointer-events: none;
