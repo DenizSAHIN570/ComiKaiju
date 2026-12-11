@@ -58,7 +58,7 @@
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		box-shadow: 0 20px 40px color-mix(in srgb, var(--color-text-main) 20%, transparent);
 		font-family: var(--font-base);
 	}
@@ -86,7 +86,7 @@
 		place-items: center;
 		background: transparent;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		color: var(--color-text-secondary);
 		cursor: pointer;
 		font-family: var(--font-base);

@@ -427,7 +427,7 @@
 		padding: 0.75rem 1rem;
 		background: var(--color-bg-surface);
 		border: 1px solid var(--color-border);
-		border-radius: 6px;
+		border-radius: var(--radius);
 	}
 
 	.linked-folder h2 {

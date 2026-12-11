@@ -514,6 +514,7 @@
 		padding: 0 calc(var(--bar-scale) * 0.15rem);
 		background: transparent;
 		border: none;
+		border-radius: var(--radius);
 		color: var(--color-primary);
 		opacity: 0.7;
 		font: inherit;
@@ -584,6 +585,7 @@
 		height: calc(var(--bar-scale) * 40px);
 		background: transparent;
 		border: none;
+		border-radius: var(--radius);
 		color: var(--color-primary);
 		font-size: calc(var(--bar-scale) * 1.75rem);
 		line-height: 1;
@@ -650,7 +652,7 @@
 		padding: 0;
 		background: transparent;
 		border: none;
-		border-radius: 4px;
+		border-radius: var(--radius);
 		color: var(--color-primary);
 		cursor: pointer;
 		transition: background 0.15s ease;
@@ -690,6 +692,7 @@
 			calc(var(--bar-scale) * 0.75rem);
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
 	}
 
 	.bar-end.expanded .view-options {

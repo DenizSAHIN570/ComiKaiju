@@ -128,7 +128,7 @@
 		background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
 		color: white;
 		border: none;
-		border-radius: 4px;
+		border-radius: var(--radius);
 		width: 56px;
 		height: 56px;
 		display: flex;
@@ -148,7 +148,7 @@
 		bottom: 68px;
 		right: 0;
 		background: var(--color-bg-secondary);
-		border-radius: 8px;
+		border-radius: var(--radius);
 		box-shadow: 0 10px 30px color-mix(in srgb, var(--color-bg-main) 40%, transparent);
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 10%, transparent);
 		width: 230px;
@@ -170,7 +170,7 @@
 		border: none;
 		text-align: left;
 		cursor: pointer;
-		border-radius: 4px;
+		border-radius: var(--radius);
 		font-size: 0.95rem;
 		transition: background 0.2s ease;
 	}

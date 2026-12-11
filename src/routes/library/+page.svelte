@@ -541,7 +541,7 @@
 				{#if folderStatus === 'needsAccess' && folder}
 					<button
 						type="button"
-						class="folder-btn"
+						class="btn btn-secondary"
 						onclick={reconnectFolder}
 						disabled={selectingFolder}
 					>
@@ -549,19 +549,24 @@
 					</button>
 				{/if}
 				{#if supportsPersistentFolder || supportsFolderSelection}
-					<button type="button" class="folder-btn" onclick={openFolder} disabled={selectingFolder}>
+					<button
+						type="button"
+						class="btn btn-secondary"
+						onclick={openFolder}
+						disabled={selectingFolder}
+					>
 						{folder ? 'Change folder' : 'Connect folder'}
 					</button>
 				{/if}
 				{#if supportsPersistentFolder && supportsFolderSelection && folder?.kind !== 'selection'}
-					<button type="button" class="folder-btn" onclick={() => folderInput?.click()}>
+					<button type="button" class="btn btn-secondary" onclick={() => folderInput?.click()}>
 						Select for this session
 					</button>
 				{/if}
 				{#if folder?.kind === 'persistent' && folderStatus === 'ready'}
 					<button
 						type="button"
-						class="folder-btn"
+						class="btn btn-secondary"
 						onclick={checkStoredFolder}
 						disabled={indexingCovers}
 					>
@@ -593,7 +598,7 @@
 		{#if folder && catalog.length > 0}
 			{#if !query && breadcrumbs.length > 0}
 				<nav class="breadcrumbs" aria-label="Folder path">
-					<button type="button" class="folder-btn" onclick={() => browseFolder('')}>
+					<button type="button" class="btn btn-secondary" onclick={() => browseFolder('')}>
 						{folder.name}
 					</button>
 					{#each breadcrumbs as part, index (index)}
@@ -603,7 +608,7 @@
 						{:else}
 							<button
 								type="button"
-								class="folder-btn"
+								class="btn btn-secondary"
 								onclick={() => browseFolder(breadcrumbs.slice(0, index + 1).join('/') + '/')}
 							>
 								{part}
@@ -618,7 +623,7 @@
 						<li>
 							<button
 								type="button"
-								class="folder-btn subfolder"
+								class="btn btn-secondary subfolder"
 								onclick={() => browseFolder(folderPath + child + '/')}
 							>
 								{child}
@@ -647,7 +652,7 @@
 					<div class="state-msg">
 						<button
 							type="button"
-							class="folder-btn"
+							class="btn btn-secondary"
 							onclick={() => (visibleLinkedLimit += LINKED_PAGE_SIZE)}
 						>
 							Show more comics
@@ -680,7 +685,9 @@
 	{:else if items.length === 0}
 		<div class="state-msg empty">
 			<p>No imported comics yet.</p>
-			<button type="button" class="folder-btn" onclick={() => (addOpen = true)}>Add comics</button>
+			<button type="button" class="btn btn-secondary" onclick={() => (addOpen = true)}>
+				Add comics
+			</button>
 		</div>
 	{:else if sortedItems.length === 0}
 		<p class="state-msg">No matching imported comics.</p>
@@ -707,12 +714,12 @@
 		Export your place in each comic. Restore a backup to resume when you reopen the same archives.
 	</p>
 	<div class="actions">
-		<button type="button" class="folder-btn" onclick={exportProgress} disabled={backupBusy}>
+		<button type="button" class="btn btn-secondary" onclick={exportProgress} disabled={backupBusy}>
 			Export progress
 		</button>
 		<button
 			type="button"
-			class="folder-btn"
+			class="btn btn-secondary"
 			onclick={() => backupInput?.click()}
 			disabled={backupBusy}
 		>
@@ -784,7 +791,7 @@
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		font: inherit;
 		min-height: 36px;
 		padding: 4px 8px;
@@ -803,27 +810,6 @@
 	.comic-count {
 		color: var(--color-text-secondary);
 		font-size: 0.8rem;
-	}
-
-	.folder-btn {
-		background: transparent;
-		border: 1px solid var(--color-border);
-		border-radius: 3px;
-		color: var(--color-text-main);
-		font: inherit;
-		font-size: 0.8rem;
-		min-height: 38px;
-		padding: 6px 10px;
-		cursor: pointer;
-	}
-
-	.folder-btn:hover {
-		border-color: var(--color-primary);
-	}
-
-	.folder-btn:disabled {
-		opacity: 0.6;
-		cursor: wait;
 	}
 
 	.breadcrumbs,

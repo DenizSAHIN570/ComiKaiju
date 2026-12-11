@@ -206,7 +206,12 @@
 				onkeydown={(e) => e.key === 'Enter' && submitUrl()}
 			/>
 		</label>
-		<button type="button" class="add" onclick={submitUrl} disabled={busyMessage !== null}>
+		<button
+			type="button"
+			class="btn btn-secondary"
+			onclick={submitUrl}
+			disabled={busyMessage !== null}
+		>
 			Add
 		</button>
 	</div>
@@ -265,7 +270,7 @@
 		max-width: 520px;
 		margin: 0 auto;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-surface);
 		text-align: left;
 		font-family: var(--font-base);
@@ -292,7 +297,7 @@
 	.drop .ic {
 		width: 44px;
 		height: 44px;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
 		color: var(--color-primary);
@@ -323,7 +328,7 @@
 		background: var(--color-primary);
 		color: var(--color-bg-main);
 		border: none;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		padding: 11px 18px;
 		font-weight: 700;
 		font-size: 0.84rem;
@@ -362,21 +367,10 @@
 		min-width: 0;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		color: var(--color-text-main);
 		padding: 9px 11px;
 		font-size: 0.8rem;
-		font-family: var(--font-base);
-	}
-
-	.row2 .add {
-		background: transparent;
-		border: 1px solid var(--color-border);
-		color: var(--color-text-secondary);
-		border-radius: 3px;
-		padding: 9px 14px;
-		font-size: 0.8rem;
-		cursor: pointer;
 		font-family: var(--font-base);
 	}
 

@@ -29,10 +29,10 @@
 	<h3 id="url-import-title">Import comic from link?</h3>
 	<p class="url-import-url">{url}</p>
 	<div class="url-import-actions">
-		<button type="button" class="url-import-cancel" onclick={() => closeThen(onCancel)}>
+		<button type="button" class="btn btn-secondary" onclick={() => closeThen(onCancel)}>
 			Cancel
 		</button>
-		<button type="button" class="url-import-confirm" onclick={() => closeThen(onConfirm)}>
+		<button type="button" class="btn btn-primary" onclick={() => closeThen(onConfirm)}>
 			Download & Open
 		</button>
 	</div>
@@ -47,7 +47,7 @@
 	.url-import-card {
 		background-color: var(--color-bg-surface);
 		color: var(--color-text-main);
-		border-radius: 12px;
+		border-radius: var(--radius);
 		padding: 1.5rem;
 		margin: auto;
 		width: min(420px, calc(100% - 32px));
@@ -66,7 +66,7 @@
 		word-break: break-all;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 6px;
+		border-radius: var(--radius);
 		padding: 0.5rem 0.75rem;
 		font-size: 0.85rem;
 		margin: 0 0 1.25rem;
@@ -77,26 +77,5 @@
 		justify-content: flex-end;
 		flex-wrap: wrap;
 		gap: 0.75rem;
-	}
-
-	.url-import-cancel,
-	.url-import-confirm {
-		padding: 0.5rem 1rem;
-		min-height: 44px;
-		border-radius: 6px;
-		border: none;
-		cursor: pointer;
-		font-weight: 500;
-	}
-
-	.url-import-cancel {
-		background: transparent;
-		color: var(--color-text-main);
-		border: 1px solid var(--color-border);
-	}
-
-	.url-import-confirm {
-		background: var(--color-primary);
-		color: var(--color-bg-main);
 	}
 </style>

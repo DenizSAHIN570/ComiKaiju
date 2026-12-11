@@ -10,7 +10,7 @@
  */
 
 export type ThemeMode = 'light' | 'dark' | 'system';
-export type FontId = 'system-sans' | 'system-serif' | 'mono' | 'rounded' | 'humanist';
+export type FontId = 'system-sans' | 'system-serif' | 'mono' | 'rounded' | 'humanist' | 'dyslexic';
 
 export interface Palette {
 	primary: string;
@@ -71,8 +71,12 @@ export const FONT_STACKS: Record<FontId, string> = {
 		"ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
 	'system-serif': "ui-serif, Georgia, Cambria, 'Times New Roman', serif",
 	mono: "ui-monospace, 'SF Mono', 'Cascadia Code', 'Roboto Mono', Menlo, Consolas, monospace",
-	rounded: "ui-rounded, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif",
-	humanist: "'Segoe UI', Candara, 'Trebuchet MS', Verdana, system-ui, sans-serif"
+	// The stacks below lead with a bundled web font (see src/lib/theme/fonts.ts):
+	// system fonts like SF Pro Rounded or Candara are missing on most platforms,
+	// which silently fell back to the system sans.
+	rounded: "'Nunito Variable', ui-rounded, system-ui, sans-serif",
+	humanist: "'Source Sans 3 Variable', system-ui, sans-serif",
+	dyslexic: "'OpenDyslexic', 'Comic Sans MS', system-ui, sans-serif"
 };
 
 export const DEFAULT_THEME_ID = 'preset-default';

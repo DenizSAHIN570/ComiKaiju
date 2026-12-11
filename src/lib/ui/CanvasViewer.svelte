@@ -648,7 +648,11 @@
 				Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'}
 				{failedPages.map((index) => index + 1).join(', ')}.
 			</p>
-			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>
+			<button
+				type="button"
+				class="btn btn-primary"
+				on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}
+			>
 				Retry
 			</button>
 		</div>
@@ -711,7 +715,7 @@
 		left: 50%;
 		transform: translate(-50%, -50%);
 		padding: 1.5rem;
-		border-radius: 10px;
+		border-radius: var(--radius);
 		background: color-mix(in srgb, var(--color-bg-surface) 92%, transparent);
 		text-align: center;
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 8%, transparent);
@@ -719,14 +723,7 @@
 	}
 
 	.page-error button {
-		min-height: 2.75rem;
 		margin-top: 0.75rem;
-		padding: 0.4rem 0.75rem;
-		border: 1px solid var(--color-border);
-		border-radius: 0.4rem;
-		background: var(--color-bg-main);
-		color: inherit;
-		cursor: pointer;
 	}
 
 	.loading-spinner {

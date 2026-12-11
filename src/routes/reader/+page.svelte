@@ -214,20 +214,26 @@
 		<section class="state-panel">
 			{#if !comic}
 				<h1>No comic selected</h1>
-				<a href={resolve('/')}>Go Home</a>
+				<a class="btn btn-secondary" href={resolve('/')}>Go Home</a>
 			{:else if status === 'loading'}
 				<div role="status">
 					<div class="spinner" aria-hidden="true"></div>
 					<p>Opening {comic.title}…</p>
 				</div>
-				<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
+				<a class="btn btn-secondary" href={resolve(returnRoute)}>
+					{returnRoute === '/' ? 'Go Home' : 'Back to Library'}
+				</a>
 			{:else}
 				<h1>Couldn’t open this comic</h1>
 				<p role="alert">{failureMessage}</p>
 				<div class="actions">
-					<button type="button" onclick={() => loadArchive()}>Retry</button>
-					<button type="button" onclick={() => replacementInput?.click()}>Choose archive</button>
-					<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
+					<button type="button" class="btn btn-primary" onclick={() => loadArchive()}>Retry</button>
+					<button type="button" class="btn btn-secondary" onclick={() => replacementInput?.click()}>
+						Choose archive
+					</button>
+					<a class="btn btn-secondary" href={resolve(returnRoute)}>
+						{returnRoute === '/' ? 'Go Home' : 'Back to Library'}
+					</a>
 				</div>
 				<input type="file" hidden bind:this={replacementInput} onchange={handleFileReload} />
 			{/if}
@@ -248,7 +254,7 @@
 		width: min(100%, 28rem);
 		padding: 1.5rem;
 		border: 1px solid var(--color-border);
-		border-radius: 0.75rem;
+		border-radius: var(--radius);
 		background: var(--color-bg-surface);
 		text-align: center;
 	}
@@ -268,21 +274,6 @@
 		flex-wrap: wrap;
 		justify-content: center;
 		gap: 0.5rem;
-	}
-
-	button,
-	a {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 2.75rem;
-		padding: 0.45rem 0.75rem;
-		border: 1px solid var(--color-border);
-		border-radius: 0.4rem;
-		background: var(--color-bg-main);
-		color: inherit;
-		text-decoration: none;
-		cursor: pointer;
 	}
 
 	.spinner {
