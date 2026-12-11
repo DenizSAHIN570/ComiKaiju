@@ -52,7 +52,8 @@
 
 	// isUiVisible is the single owner of the reader chrome: top bar, help
 	// bubble and filter button. Viewers never show it on press: the middle tap
-	// zone toggles it, and every page turn (tap, key or bar button) hides it.
+	// zone toggles it, and page turns from the page (tap or key) hide it. The
+	// bar's own pager and page input leave it open.
 	function showUi() {
 		isUiVisible = true;
 	}
@@ -67,13 +68,30 @@
 		else showUi();
 	}
 
-	// Bar pager buttons: turn, then hide the chrome. Blur the button, or the
-	// bar's :focus-within rule would keep it on screen.
-	function turnFromBar(index: number | null) {
-		if (index === null) return;
-		goToPage(index);
-		hideUi();
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	// Page input: Enter/blur jumps (clamped to the comic), Escape cancels.
+	// Enter only blurs; the resulting change event does the jump, once.
+	function handlePageInputKey(event: KeyboardEvent) {
+		const input = event.currentTarget as HTMLInputElement;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			input.blur();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			input.value = String(visible.first + 1);
+			input.blur();
+		}
+	}
+
+	function commitPageInput(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const requested = Number.parseInt(input.value, 10);
+		if (Number.isNaN(requested)) {
+			input.value = String(visible.first + 1);
+			return;
+		}
+		const page = Math.min(Math.max(requested, 1), comic.totalPages);
+		input.value = String(page);
+		goToPage(page - 1);
 	}
 
 	function handleToolbarFocusOut(event: FocusEvent) {
@@ -219,11 +237,6 @@
 		readerSettings.update({ readingMode });
 	}
 
-	$: pageLabel =
-		visible.first === visible.last
-			? `${visible.first + 1}`
-			: `${visible.first + 1}–${visible.last + 1}`;
-
 	onMount(() => {
 		window.addEventListener('filter-editor-toggle', handleEditorToggle);
 		window.addEventListener('apply-filter', handleApplyFilterEvent);
@@ -281,15 +294,30 @@
 			<button
 				type="button"
 				class="pager-step"
-				on:click={() => turnFromBar(previousPage)}
+				on:click={() => goToPage(previousPage)}
 				disabled={previousPage === null}
 				aria-label="Previous page"
 			>
 				<span aria-hidden="true">‹</span>
 			</button>
-			<p class="pager-count" aria-live="polite">
-				<span class="visually-hidden">{visible.first === visible.last ? 'Page' : 'Pages'}</span>
-				<span class="pager-current">{pageLabel}</span>
+			<p class="pager-count">
+				<label class="visually-hidden" for="reader-page-input">Go to page</label>
+				<input
+					id="reader-page-input"
+					class="pager-input"
+					type="text"
+					inputmode="numeric"
+					autocomplete="off"
+					enterkeyhint="go"
+					value={visible.first + 1}
+					style="width: {String(comic.totalPages).length + 0.6}ch"
+					on:focus={(e) => e.currentTarget.select()}
+					on:keydown={handlePageInputKey}
+					on:change={commitPageInput}
+				/>
+				{#if visible.last !== visible.first}
+					<span class="pager-current">–{visible.last + 1}</span>
+				{/if}
 				<span class="pager-total">
 					<span aria-hidden="true">/</span><span class="visually-hidden">of</span>
 					{comic.totalPages}
@@ -298,7 +326,7 @@
 			<button
 				type="button"
 				class="pager-step"
-				on:click={() => turnFromBar(nextPage)}
+				on:click={() => goToPage(nextPage)}
 				disabled={nextPage === null}
 				aria-label="Next page"
 			>
@@ -581,10 +609,29 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.pager-current {
+	.pager-current,
+	.pager-input {
 		font-size: calc(var(--bar-scale) * 1.25rem);
 		font-weight: 600;
 		color: var(--color-primary);
+	}
+
+	/* Editable page number: a dotted underline says "you can type here". */
+	.pager-input {
+		padding: 0;
+		background: transparent;
+		border: none;
+		border-bottom: 1px dashed color-mix(in srgb, var(--color-primary) 50%, transparent);
+		font-family: inherit;
+		font-variant-numeric: tabular-nums;
+		text-align: center;
+		user-select: text;
+		-webkit-user-select: text;
+	}
+
+	.pager-input:hover,
+	.pager-input:focus {
+		border-bottom: 1px solid var(--color-primary);
 	}
 
 	.pager-total {
