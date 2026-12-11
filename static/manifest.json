@@ -1,41 +1,41 @@
 {
-  "name": "ComiKaiju - Offline Comic Book Reader",
-  "short_name": "ComiKaiju",
-  "description": "A fast, browser-based comic book reader for CBZ and CBR files",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ff6600",
-  "orientation": "any",
-  "icons": [
-    {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    }
-  ],
-  "file_handlers": [
-    {
-      "action": "/",
-      "accept": {
-        "application/x-cbz": [".cbz"],
-        "application/vnd.comicbook+zip": [".cbz"],
-        "application/x-cbr": [".cbr"],
-        "application/vnd.comicbook-rar": [".cbr"]
-      }
-    }
-  ]
+	"name": "ComiKaiju - Offline Comic Book Reader",
+	"short_name": "ComiKaiju",
+	"description": "A fast, browser-based comic book reader for CBZ and CBR files",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#ffffff",
+	"theme_color": "#ff6600",
+	"orientation": "any",
+	"icons": [
+		{
+			"src": "/favicon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml",
+			"purpose": "any"
+		},
+		{
+			"src": "/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		}
+	],
+	"file_handlers": [
+		{
+			"action": "/",
+			"accept": {
+				"application/x-cbz": [".cbz"],
+				"application/vnd.comicbook+zip": [".cbz"],
+				"application/x-cbr": [".cbr"],
+				"application/vnd.comicbook-rar": [".cbr"]
+			}
+		}
+	]
 }

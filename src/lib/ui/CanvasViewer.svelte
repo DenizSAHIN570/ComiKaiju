@@ -65,7 +65,11 @@
 	let lastPage: number;
 
 	$: pageLayout = $viewSettings.pageLayout;
-	$: ({ first: firstPage, last: lastPage } = getPageRange($currentPageIndex, comic.totalPages, pageLayout));
+	$: ({ first: firstPage, last: lastPage } = getPageRange(
+		$currentPageIndex,
+		comic.totalPages,
+		pageLayout
+	));
 	$: if (mounted && comic) {
 		void loadCurrentPages(firstPage, lastPage, pageLayout);
 	}
@@ -505,21 +509,23 @@
 
 	function prepareRenderSource() {
 		const config = customFilterConfig;
-		renderSources = !config ? images : images.map((image) => {
-			const source = document.createElement('canvas');
-			source.width = image.naturalWidth;
-			source.height = image.naturalHeight;
-			const context = source.getContext('2d', { willReadFrequently: true });
-			if (!context) return image;
-			try {
-				context.drawImage(image, 0, 0);
-				filterEngine.applyFilter(context, config);
-				return source;
-			} catch (error) {
-				logger.warn('CanvasViewer', 'Failed to filter page', error);
-				return image;
-			}
-		});
+		renderSources = !config
+			? images
+			: images.map((image) => {
+					const source = document.createElement('canvas');
+					source.width = image.naturalWidth;
+					source.height = image.naturalHeight;
+					const context = source.getContext('2d', { willReadFrequently: true });
+					if (!context) return image;
+					try {
+						context.drawImage(image, 0, 0);
+						filterEngine.applyFilter(context, config);
+						return source;
+					} catch (error) {
+						logger.warn('CanvasViewer', 'Failed to filter page', error);
+						return image;
+					}
+				});
 	}
 
 	function handleResize() {
@@ -595,8 +601,13 @@
 
 	{#if failedPages.length}
 		<div class="page-error">
-			<p role="alert">Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'} {failedPages.map((index) => index + 1).join(', ')}.</p>
-			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>Retry</button>
+			<p role="alert">
+				Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'}
+				{failedPages.map((index) => index + 1).join(', ')}.
+			</p>
+			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>
+				Retry
+			</button>
 		</div>
 	{/if}
 </div>

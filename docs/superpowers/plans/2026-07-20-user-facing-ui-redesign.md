@@ -22,7 +22,7 @@
   - `npx eslint <the files this task touched>` — must be clean (this is the genuine Svelte lint via `eslint-plugin-svelte`).
   - For any non-Svelte files a task creates/edits (`.ts`), run `npx prettier --write <those files>` before committing so they don't add to the drift.
   - `npm run test` (vitest) for pure logic.
-  There is no component-render test harness; visual components are verified by `check` + `build` + `eslint` + visual parity to the named mockup files. Pure logic is unit-tested.
+    There is no component-render test harness; visual components are verified by `check` + `build` + `eslint` + visual parity to the named mockup files. Pure logic is unit-tested.
 - **Visual source of truth:** the committed mockups under `.superpowers/brainstorm/503-1784537809/content/` — `home-and-library-v2.html`, `menu-button-v3.html`, `empty-home-v2.html`, `empty-and-settings.html`. Port their markup/CSS into components, swapping placeholder content for real data bindings. Keep their class names/structure so parity is checkable.
 - **Commits:** do NOT add a `Co-Authored-By` trailer. (Commit steps below are for the executor; the human may prefer to commit themselves.)
 
@@ -31,6 +31,7 @@
 ## File Structure
 
 **New shared components** (`src/lib/ui/`):
+
 - `CoverArt.svelte` — renders a comic cover: the real thumbnail when present, else a deterministic flat placeholder composition (color derived from title hash + title text). Used by shelf, card, continue band, empty-state preview.
 - `AppMenu.svelte` — the multipurpose dropdown: light/dark/system mode switch, 3-item theme picker, Settings link, Install-app. Talks to `themeStore`.
 - `AppBar.svelte` — masthead: centered wordmark, left nav, right `Search`/`Add`/`AppMenu`. Emits an `add` event.
@@ -43,9 +44,11 @@
 - `AddSheet.svelte` — modal wrapper hosting `ImportPanel` for returning users.
 
 **New logic:**
+
 - `src/lib/theme/themeOrder.ts` + `src/lib/theme/themeOrder.test.ts` — pure picker-ordering function.
 
 **Modified:**
+
 - `src/routes/+layout.svelte` — replace hardcoded colors in loading overlay + error toast with tokens.
 - `src/lib/theme/themeStorage.ts` — persist theme meta (createdAt/lastUsedAt).
 - `src/lib/theme/themeStore.ts` — load meta, stamp lastUsedAt on activate + createdAt on create, expose meta in state.
@@ -57,14 +60,17 @@
 ## Task 1: CSS foundation — de-hardcode layout colors
 
 **Files:**
+
 - Modify: `src/routes/+layout.svelte` (`<style>` block: `.loading-overlay`, `.loading-content`, `.global-error*`, ~lines 137-217)
 
 **Interfaces:**
+
 - Produces: nothing new; removes hardcoded colors from the global layout so the loading overlay + error toast honor the active theme. (No `--font-mono` token — see the Typography global constraint: all text uses `var(--font-base)`.)
 
 - [ ] **Step 1: Replace hardcoded colors in `+layout.svelte` styles with tokens**
 
 In the `<style>` block, make these exact replacements (keep everything else):
+
 - `.loading-overlay { background: color-mix(in srgb, #000 70%, transparent); ... }` → `background: color-mix(in srgb, var(--color-text-main) 55%, transparent);`
 - `.loading-content { box-shadow: 0 10px 25px -5px color-mix(in srgb, #000 10%, transparent), 0 8px 10px -6px color-mix(in srgb, #000 10%, transparent); ... }` → both `#000` → `var(--color-text-main)`.
 - `.global-error.critical { background: color-mix(in srgb, var(--color-status-error) 60%, #000); color: white; }` → `background: color-mix(in srgb, var(--color-status-error) 78%, transparent); color: var(--color-bg-main);`
@@ -90,10 +96,12 @@ git commit -m "fix(ui): de-hardcode layout overlay/toast colors to theme tokens"
 ## Task 2: Theme picker ordering logic (TDD)
 
 **Files:**
+
 - Create: `src/lib/theme/themeOrder.ts`
 - Test: `src/lib/theme/themeOrder.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `export interface ThemeMetaEntry { createdAt?: number; lastUsedAt?: number }`
   - `export type ThemeMeta = Record<string, ThemeMetaEntry>`
@@ -104,51 +112,59 @@ git commit -m "fix(ui): de-hardcode layout overlay/toast colors to theme tokens"
 Create `src/lib/theme/themeOrder.test.ts`:
 
 ```ts
-import { describe, it, expect } from "vitest";
-import { orderThemesForPicker, type ThemeMeta } from "./themeOrder";
-import type { Theme } from "./themeSchema";
+import { describe, it, expect } from 'vitest';
+import { orderThemesForPicker, type ThemeMeta } from './themeOrder';
+import type { Theme } from './themeSchema';
 
 const t = (id: string): Theme =>
-  ({ id, name: id, builtIn: false, light: {}, dark: {}, font: "system-sans" }) as unknown as Theme;
+	({ id, name: id, builtIn: false, light: {}, dark: {}, font: 'system-sans' }) as unknown as Theme;
 
-const presets = new Set(["preset-default", "preset-sepia", "preset-hc"]);
-const D = t("preset-default"), S = t("preset-sepia"), H = t("preset-hc");
+const presets = new Set(['preset-default', 'preset-sepia', 'preset-hc']);
+const D = t('preset-default'),
+	S = t('preset-sepia'),
+	H = t('preset-hc');
 
-describe("orderThemesForPicker", () => {
-  it("no custom, no usage → first 3 in input order", () => {
-    const out = orderThemesForPicker([D, S, H], {}, presets);
-    expect(out.map((x) => x.id)).toEqual(["preset-default", "preset-sepia", "preset-hc"]);
-  });
+describe('orderThemesForPicker', () => {
+	it('no custom, no usage → first 3 in input order', () => {
+		const out = orderThemesForPicker([D, S, H], {}, presets);
+		expect(out.map((x) => x.id)).toEqual(['preset-default', 'preset-sepia', 'preset-hc']);
+	});
 
-  it("no custom → most-recently-used first", () => {
-    const meta: ThemeMeta = {
-      "preset-default": { lastUsedAt: 100 },
-      "preset-sepia": { lastUsedAt: 300 },
-      "preset-hc": { lastUsedAt: 200 },
-    };
-    const out = orderThemesForPicker([D, S, H], meta, presets);
-    expect(out.map((x) => x.id)).toEqual(["preset-sepia", "preset-hc", "preset-default"]);
-  });
+	it('no custom → most-recently-used first', () => {
+		const meta: ThemeMeta = {
+			'preset-default': { lastUsedAt: 100 },
+			'preset-sepia': { lastUsedAt: 300 },
+			'preset-hc': { lastUsedAt: 200 }
+		};
+		const out = orderThemesForPicker([D, S, H], meta, presets);
+		expect(out.map((x) => x.id)).toEqual(['preset-sepia', 'preset-hc', 'preset-default']);
+	});
 
-  it("one custom → custom first, then recently used", () => {
-    const C = t("custom-1");
-    const meta: ThemeMeta = {
-      "custom-1": { createdAt: 999 },
-      "preset-default": { lastUsedAt: 300 },
-      "preset-sepia": { lastUsedAt: 200 },
-    };
-    const out = orderThemesForPicker([D, S, H, C], meta, presets);
-    expect(out.map((x) => x.id)).toEqual(["custom-1", "preset-default", "preset-sepia"]);
-  });
+	it('one custom → custom first, then recently used', () => {
+		const C = t('custom-1');
+		const meta: ThemeMeta = {
+			'custom-1': { createdAt: 999 },
+			'preset-default': { lastUsedAt: 300 },
+			'preset-sepia': { lastUsedAt: 200 }
+		};
+		const out = orderThemesForPicker([D, S, H, C], meta, presets);
+		expect(out.map((x) => x.id)).toEqual(['custom-1', 'preset-default', 'preset-sepia']);
+	});
 
-  it("4+ custom → all custom newest-first, presets drop, capped at 3", () => {
-    const c1 = t("c1"), c2 = t("c2"), c3 = t("c3"), c4 = t("c4");
-    const meta: ThemeMeta = {
-      c1: { createdAt: 1 }, c2: { createdAt: 2 }, c3: { createdAt: 3 }, c4: { createdAt: 4 },
-    };
-    const out = orderThemesForPicker([D, S, H, c1, c2, c3, c4], meta, presets);
-    expect(out.map((x) => x.id)).toEqual(["c4", "c3", "c2"]);
-  });
+	it('4+ custom → all custom newest-first, presets drop, capped at 3', () => {
+		const c1 = t('c1'),
+			c2 = t('c2'),
+			c3 = t('c3'),
+			c4 = t('c4');
+		const meta: ThemeMeta = {
+			c1: { createdAt: 1 },
+			c2: { createdAt: 2 },
+			c3: { createdAt: 3 },
+			c4: { createdAt: 4 }
+		};
+		const out = orderThemesForPicker([D, S, H, c1, c2, c3, c4], meta, presets);
+		expect(out.map((x) => x.id)).toEqual(['c4', 'c3', 'c2']);
+	});
 });
 ```
 
@@ -162,11 +178,11 @@ Expected: FAIL ("Cannot find module './themeOrder'").
 Create `src/lib/theme/themeOrder.ts`:
 
 ```ts
-import type { Theme } from "./themeSchema";
+import type { Theme } from './themeSchema';
 
 export interface ThemeMetaEntry {
-  createdAt?: number;
-  lastUsedAt?: number;
+	createdAt?: number;
+	lastUsedAt?: number;
 }
 export type ThemeMeta = Record<string, ThemeMetaEntry>;
 
@@ -177,19 +193,19 @@ export type ThemeMeta = Record<string, ThemeMetaEntry>;
  * (input order preserved where there is no usage data, thanks to stable sort).
  */
 export function orderThemesForPicker(
-  themes: Theme[],
-  meta: ThemeMeta,
-  presetIds: Set<string>,
-  limit = 3,
+	themes: Theme[],
+	meta: ThemeMeta,
+	presetIds: Set<string>,
+	limit = 3
 ): Theme[] {
-  const customs = themes
-    .filter((th) => !presetIds.has(th.id))
-    .sort((a, b) => (meta[b.id]?.createdAt ?? 0) - (meta[a.id]?.createdAt ?? 0));
-  const seen = new Set(customs.map((th) => th.id));
-  const rest = themes
-    .filter((th) => !seen.has(th.id))
-    .sort((a, b) => (meta[b.id]?.lastUsedAt ?? 0) - (meta[a.id]?.lastUsedAt ?? 0));
-  return [...customs, ...rest].slice(0, limit);
+	const customs = themes
+		.filter((th) => !presetIds.has(th.id))
+		.sort((a, b) => (meta[b.id]?.createdAt ?? 0) - (meta[a.id]?.createdAt ?? 0));
+	const seen = new Set(customs.map((th) => th.id));
+	const rest = themes
+		.filter((th) => !seen.has(th.id))
+		.sort((a, b) => (meta[b.id]?.lastUsedAt ?? 0) - (meta[a.id]?.lastUsedAt ?? 0));
+	return [...customs, ...rest].slice(0, limit);
 }
 ```
 
@@ -210,10 +226,12 @@ git commit -m "feat(theme): add tested 3-item theme picker ordering"
 ## Task 3: Persist theme meta + expose it from the store
 
 **Files:**
+
 - Modify: `src/lib/theme/themeStorage.ts`
 - Modify: `src/lib/theme/themeStore.ts`
 
 **Interfaces:**
+
 - Consumes: `ThemeMeta` from Task 2.
 - Produces:
   - `themeStorage.getThemeMeta(): Promise<ThemeMeta>` and `themeStorage.saveThemeMeta(meta: ThemeMeta): Promise<void>`.
@@ -243,12 +261,18 @@ Add the key constant `const K_META = "themeMeta";` and these methods to the expo
   ```
   include `meta` in `ns`, and `void themeStorage.saveThemeMeta(meta);`.
 - In `saveTheme(theme)` (the create/save path), stamp creation for new custom themes:
+
   ```ts
   const isNew = !s.userThemes.some((tt) => tt.id === theme.id);
-  const meta = isNew && !PRESET_IDS.has(theme.id)
-    ? { ...s.meta, [theme.id]: { ...s.meta[theme.id], createdAt: Date.now(), lastUsedAt: Date.now() } }
-    : { ...s.meta, [theme.id]: { ...s.meta[theme.id], lastUsedAt: Date.now() } };
+  const meta =
+  	isNew && !PRESET_IDS.has(theme.id)
+  		? {
+  				...s.meta,
+  				[theme.id]: { ...s.meta[theme.id], createdAt: Date.now(), lastUsedAt: Date.now() }
+  			}
+  		: { ...s.meta, [theme.id]: { ...s.meta[theme.id], lastUsedAt: Date.now() } };
   ```
+
   include `meta` in `ns` and `void themeStorage.saveThemeMeta(meta);`.
 
 - [ ] **Step 3: Verify types + existing theme tests still pass**
@@ -268,10 +292,12 @@ git commit -m "feat(theme): persist theme created/last-used meta in the store"
 ## Task 4: `AppMenu.svelte` — mode switch + theme picker + links
 
 **Files:**
+
 - Create: `src/lib/ui/AppMenu.svelte`
 - Reference (markup/CSS source): mockup `menu-button-v3.html`
 
 **Interfaces:**
+
 - Consumes: `themeStore` (`$themeStore` → `{ mode, activeThemeId, userThemes, meta }`), `allThemesFrom`, `getActiveTheme`, `PRESET_IDS` from `themeStore`; `orderThemesForPicker` from `themeOrder`; `resolve` from `$app/paths`; the 5 swatch keys `["primary","secondary","bgMain","bgSurface","textMain"]`.
 - Produces: `<AppMenu />` (no props). Renders the hamburger button + dropdown.
 
@@ -281,23 +307,33 @@ Create `src/lib/ui/AppMenu.svelte`. Port the button + dropdown markup and `.menu
 
 ```svelte
 <script lang="ts">
-  import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from "$lib/theme/themeStore";
-  import { orderThemesForPicker } from "$lib/theme/themeOrder";
-  import type { ThemeMode, Palette } from "$lib/theme/themeSchema";
-  import { resolve } from "$app/paths";
+	import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from '$lib/theme/themeStore';
+	import { orderThemesForPicker } from '$lib/theme/themeOrder';
+	import type { ThemeMode, Palette } from '$lib/theme/themeSchema';
+	import { resolve } from '$app/paths';
 
-  let open = $state(false);
-  const swatchKeys: (keyof Palette)[] = ["primary", "secondary", "bgMain", "bgSurface", "textMain"];
-  const state = $derived($themeStore);
-  const active = $derived(getActiveTheme(state));
-  const isDark = $derived(state.mode === "dark" || (state.mode === "system" &&
-    typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches));
-  const picker = $derived(
-    orderThemesForPicker(allThemesFrom(state.userThemes), state.meta, PRESET_IDS, 3),
-  );
-  function setMode(m: ThemeMode) { themeStore.setMode(m); }
-  function pick(id: string) { themeStore.setActiveTheme(id); }
-  function close() { open = false; }
+	let open = $state(false);
+	const swatchKeys: (keyof Palette)[] = ['primary', 'secondary', 'bgMain', 'bgSurface', 'textMain'];
+	const state = $derived($themeStore);
+	const active = $derived(getActiveTheme(state));
+	const isDark = $derived(
+		state.mode === 'dark' ||
+			(state.mode === 'system' &&
+				typeof matchMedia !== 'undefined' &&
+				matchMedia('(prefers-color-scheme: dark)').matches)
+	);
+	const picker = $derived(
+		orderThemesForPicker(allThemesFrom(state.userThemes), state.meta, PRESET_IDS, 3)
+	);
+	function setMode(m: ThemeMode) {
+		themeStore.setMode(m);
+	}
+	function pick(id: string) {
+		themeStore.setActiveTheme(id);
+	}
+	function close() {
+		open = false;
+	}
 </script>
 
 <svelte:window onclick={close} />
@@ -314,11 +350,19 @@ Add a `beforeinstallprompt` capture and a handler:
 ```ts
 let deferredPrompt: any = $state(null);
 $effect(() => {
-  const h = (e: Event) => { e.preventDefault(); deferredPrompt = e; };
-  window.addEventListener("beforeinstallprompt", h);
-  return () => window.removeEventListener("beforeinstallprompt", h);
+	const h = (e: Event) => {
+		e.preventDefault();
+		deferredPrompt = e;
+	};
+	window.addEventListener('beforeinstallprompt', h);
+	return () => window.removeEventListener('beforeinstallprompt', h);
 });
-async function install() { if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; } }
+async function install() {
+	if (deferredPrompt) {
+		deferredPrompt.prompt();
+		deferredPrompt = null;
+	}
+}
 ```
 
 Show the Install-app row only when `deferredPrompt` is set.
@@ -340,17 +384,24 @@ git commit -m "feat(ui): add AppMenu (mode switch, theme picker, settings, insta
 ## Task 5: `AppBar.svelte` — the masthead
 
 **Files:**
+
 - Create: `src/lib/ui/AppBar.svelte`
 - Reference: mockup `home-and-library-v2.html` (`.mast`, `.nav`, `.word`, `.rule`)
 
 **Interfaces:**
+
 - Consumes: `AppMenu` (Task 4); `resolve` from `$app/paths`; `page` from `$app/state` for the active route (or an explicit prop).
 - Produces: `<AppBar active="home" | "library" | "settings" onadd={() => ...} onsearch={() => ...} />`. Props:
+
   ```ts
-  let { active = "home", onadd, onsearch }: {
-    active?: "home" | "library" | "settings";
-    onadd?: () => void;
-    onsearch?: () => void;
+  let {
+  	active = 'home',
+  	onadd,
+  	onsearch
+  }: {
+  	active?: 'home' | 'library' | 'settings';
+  	onadd?: () => void;
+  	onsearch?: () => void;
   } = $props();
   ```
 
@@ -375,11 +426,13 @@ git commit -m "feat(ui): add AppBar masthead with centered wordmark + nav"
 ## Task 6: `SiteFooter.svelte` and `FeatureColophon.svelte`
 
 **Files:**
+
 - Create: `src/lib/ui/SiteFooter.svelte`
 - Create: `src/lib/ui/FeatureColophon.svelte`
 - Reference: mockup `home-and-library-v2.html` (`footer`, `.colophon`/`.col`)
 
 **Interfaces:**
+
 - Produces: `<SiteFooter />` (renders `© {year} ComiKaiju. Built for readers.` computed via `new Date().getFullYear()`, and `Powered by Svelte` with the Svelte link in `--color-primary`); `<FeatureColophon />` (the fixed 3-column Offline/Private/Fast strip).
 
 - [ ] **Step 1: Build `SiteFooter.svelte`**
@@ -407,18 +460,26 @@ git commit -m "feat(ui): add SiteFooter and FeatureColophon"
 ## Task 7: `CoverArt.svelte` — real cover or flat placeholder
 
 **Files:**
+
 - Create: `src/lib/ui/CoverArt.svelte`
 - Reference: mockup `.cv`/`.pcv` cover composition (`home-and-library-v2.html`, `empty-home-v2.html`)
 
 **Interfaces:**
+
 - Produces:
+
   ```ts
-  let { title, thumbnail, index }: {
-    title: string;
-    thumbnail?: string; // data URL from FileSystemItem.thumbnail / ComicBook.coverThumbnail
-    index?: number;     // shown as a mono #NNN glyph
+  let {
+  	title,
+  	thumbnail,
+  	index
+  }: {
+  	title: string;
+  	thumbnail?: string; // data URL from FileSystemItem.thumbnail / ComicBook.coverThumbnail
+  	index?: number; // shown as a mono #NNN glyph
   } = $props();
   ```
+
   Renders an absolutely-positioned fill (`position:absolute; inset:0`) so parents control the 2:3 box. When `thumbnail` is set → `<img>` cover-fit; else the flat placeholder composition (title text + a band), with a deterministic hue derived from the title so covers look distinct but stable.
 
 - [ ] **Step 1: Build the component**
@@ -427,10 +488,10 @@ Create `src/lib/ui/CoverArt.svelte`:
 
 ```svelte
 <script lang="ts">
-  let { title, thumbnail, index }: { title: string; thumbnail?: string; index?: number } = $props();
-  // Deterministic hue from title (placeholder art only — content, not chrome).
-  const hue = $derived([...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
-  const idx = $derived(index != null ? "#" + String(index).padStart(3, "0") : "");
+	let { title, thumbnail, index }: { title: string; thumbnail?: string; index?: number } = $props();
+	// Deterministic hue from title (placeholder art only — content, not chrome).
+	const hue = $derived([...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
+	const idx = $derived(index != null ? '#' + String(index).padStart(3, '0') : '');
 </script>
 ```
 
@@ -453,11 +514,13 @@ git commit -m "feat(ui): add CoverArt (thumbnail or deterministic placeholder)"
 ## Task 8: `ImportPanel.svelte` and `AddSheet.svelte`
 
 **Files:**
+
 - Create: `src/lib/ui/ImportPanel.svelte`
 - Create: `src/lib/ui/AddSheet.svelte`
 - Reference: mockups `empty-home-v2.html` (`.import`, `.drop`, `.row2`, `.sync`) and `home-and-library-v2.html`
 
 **Interfaces:**
+
 - Consumes: `handleFile`, `handleUrlImport`, `isHttpUrl` from `$lib/services/comicProcessor`; `directoryService` from `$lib/services/directoryService`; `UrlImportConfirm` from `$lib/ui/UrlImportConfirm.svelte`.
 - Produces:
   - `<ImportPanel oncomplete={() => ...} />` — drop target + Choose-file (`<input type="file" accept=".cbz,.cbr">`) + `or link` row + `or sync a folder` link. Calls `handleFile(file, oncomplete)` / surfaces `UrlImportConfirm` for links / `directoryService.openComicsFolder()` for folder. `accept=".cbz,.cbr"` only.
@@ -488,21 +551,41 @@ git commit -m "feat(ui): add ImportPanel and AddSheet import flows (CBZ/CBR)"
 ## Task 9: `ComicShelf.svelte` — spine accordion
 
 **Files:**
+
 - Create: `src/lib/ui/ComicShelf.svelte`
 - Reference: mockup `home-and-library-v2.html` (`.shelf`/`.spine`/`.art`/`.info`/`.num`)
 
 **Interfaces:**
+
 - Consumes: `CoverArt` (Task 7); comic list items shaped as the Home page's `recentComics` (`FileSystemItem & { metadata?: ComicBook }`).
 - Produces:
+
   ```ts
-  let { comics, autoOpenFirst = true, onopen, ondelete }: {
-    comics: Array<{ id: string; name: string; size?: number; updatedAt?: number; thumbnail?: string;
-                    metadata?: { title?: string; currentPage?: number; totalPages?: number; coverThumbnail?: string } }>;
-    autoOpenFirst?: boolean;
-    onopen?: (id: string) => void;
-    ondelete?: (id: string) => void;
+  let {
+  	comics,
+  	autoOpenFirst = true,
+  	onopen,
+  	ondelete
+  }: {
+  	comics: Array<{
+  		id: string;
+  		name: string;
+  		size?: number;
+  		updatedAt?: number;
+  		thumbnail?: string;
+  		metadata?: {
+  			title?: string;
+  			currentPage?: number;
+  			totalPages?: number;
+  			coverThumbnail?: string;
+  		};
+  	}>;
+  	autoOpenFirst?: boolean;
+  	onopen?: (id: string) => void;
+  	ondelete?: (id: string) => void;
   } = $props();
   ```
+
   Renders the accordion; open unit shows `CoverArt` + info panel (kicker, title, mono spec table Pages/Size/Format/Added, progress + `page X / N · P%`, `Read →` + `⋯`). `Format` = filename extension uppercased; `Added` = `updatedAt` formatted; progress from `metadata.currentPage/totalPages`.
 
 - [ ] **Step 1: Build the component**
@@ -530,18 +613,26 @@ git commit -m "feat(ui): add ComicShelf spine accordion (hover/focus/tap)"
 ## Task 10: `ContinueBand.svelte`
 
 **Files:**
+
 - Create: `src/lib/ui/ContinueBand.svelte`
 - Reference: mockup `home-and-library-v2.html` (`.continue`/`.pagebg`/`.scrim`/`.c-inner`)
 
 **Interfaces:**
+
 - Consumes: `CoverArt` optional; comic + last-page image.
 - Produces:
+
   ```ts
-  let { comic, pageImage, onresume, onlibrary }: {
-    comic: { title: string; currentPage: number; totalPages: number; updatedAt?: number };
-    pageImage?: string; // data URL of the last-read page; falls back to a token panel when absent
-    onresume?: () => void;
-    onlibrary?: () => void;
+  let {
+  	comic,
+  	pageImage,
+  	onresume,
+  	onlibrary
+  }: {
+  	comic: { title: string; currentPage: number; totalPages: number; updatedAt?: number };
+  	pageImage?: string; // data URL of the last-read page; falls back to a token panel when absent
+  	onresume?: () => void;
+  	onlibrary?: () => void;
   } = $props();
   ```
 
@@ -566,11 +657,13 @@ git commit -m "feat(ui): add ContinueBand over last-read page"
 ## Task 11: Capture the last-read page thumbnail
 
 **Files:**
+
 - Modify: `src/types/comic.ts:12-24` (add field to `ComicBook`)
 - Modify: `src/lib/services/comicProcessor.ts:48-105` (export + parameterize `createThumbnail`)
 - Modify: `src/routes/reader/+page.svelte` (`saveProgress()` ~line 82)
 
 **Interfaces:**
+
 - Consumes: `onExtractPage(index: number): Promise<Blob>` (`src/routes/reader/+page.svelte:108`); `currentPageIndex` store (`$lib/store/session`); `comicStorage.saveComicMetadata` (`comicStorage.ts:436`); `logger` (`$lib/services/logger`).
 - Produces:
   - `ComicBook.lastReadThumbnail?: string` — JPEG data URL of the last-read page.
@@ -603,10 +696,10 @@ In `src/routes/reader/+page.svelte`, add imports (`import { createThumbnail } fr
 
 ```ts
 try {
-  const pageBlob = await onExtractPage(get(currentPageIndex));
-  if (pageBlob) comic.lastReadThumbnail = await createThumbnail(pageBlob, 640, 960);
+	const pageBlob = await onExtractPage(get(currentPageIndex));
+	if (pageBlob) comic.lastReadThumbnail = await createThumbnail(pageBlob, 640, 960);
 } catch (e) {
-  logger.warn("Reader", "Failed to capture last-read page thumbnail", e);
+	logger.warn('Reader', 'Failed to capture last-read page thumbnail', e);
 }
 ```
 
@@ -629,15 +722,18 @@ git commit -m "feat(reader): capture last-read page thumbnail for Continue band"
 ## Task 12: Home page rewrite (`src/routes/+page.svelte`)
 
 **Files:**
+
 - Modify: `src/routes/+page.svelte` (replace template + `<style>`; keep the `<script>` data logic — `onMount`, `loadComics`, `openRecentComic`, `deleteComic`, `handleFile`, storage, etc.)
 - Reference: mockups `home-and-library-v2.html` (populated) + `empty-home-v2.html` (empty)
 
 **Interfaces:**
+
 - Consumes: `AppBar`, `ContinueBand`, `ComicShelf`, `FeatureColophon`, `SiteFooter`, `AddSheet`, `ImportPanel`, `CoverArt`.
 
 - [ ] **Step 1: Keep the data script, swap the markup**
 
 Retain the existing `<script>` state/handlers. Derive:
+
 - `lastRead` = the `recentComics` item with the most recent `metadata.lastRead`/`updatedAt` (the Continue comic), or `null`.
 - `shelfComics` = `recentComics` excluding `lastRead.id`.
 - `hasComics` = `recentComics.length > 0`.
@@ -687,11 +783,13 @@ git commit -m "feat(home): rebuild home in lean language (continue + shelf + emp
 ## Task 13: `CoverCard.svelte` + Library rewrite (`src/routes/library/+page.svelte`)
 
 **Files:**
+
 - Create: `src/lib/ui/CoverCard.svelte`
 - Modify: `src/routes/library/+page.svelte` (replace template + `<style>`; keep the `<script>` logic — `loadLibrary`, `openComic`, `deleteItem`, folder logic)
 - Reference: mockup `home-and-library-v2.html` (`.libgrid`/`.card`/`.menu`/`.pbar`)
 
 **Interfaces:**
+
 - Consumes: `AppBar`, `SiteFooter`, `AddSheet`, `CoverArt`.
 - Produces: `<CoverCard comic={item} progress={0..1} onopen ondelete />` where `item` is `FileSystemItem & { metadata?: ComicBook }`; renders full `CoverArt`, hover keyline, bottom progress sliver, `⋯` menu, and title + `Np · Size` meta below.
 
@@ -720,10 +818,12 @@ git commit -m "feat(library): full-cover grid with CoverCard + local folder sect
 ## Task 14: Settings restyle (`src/routes/settings/+page.svelte`)
 
 **Files:**
+
 - Modify: `src/routes/settings/+page.svelte` (replace `<style>` + adjust template chrome; **keep all logic** — theme builder, reader, filters handlers)
 - Reference: mockup `empty-and-settings.html` (Settings windows)
 
 **Interfaces:**
+
 - Consumes: `AppBar`, `SiteFooter`.
 
 - [ ] **Step 1: Add shared chrome + section nav**
@@ -751,6 +851,7 @@ git commit -m "feat(settings): restyle themes/reader/filters into lean language"
 ## Task 15: Format copy sweep (CBZ · CBR) + final QA
 
 **Files:**
+
 - Modify: `src/lib/services/comicProcessor.ts:114` (error copy)
 - Audit: all touched pages/components for `.zip`/`.rar` copy and `accept` attributes
 
@@ -769,6 +870,7 @@ Expected: every `accept` is `.cbz,.cbr`; no user-facing "ZIP"/"RAR" text remains
 
 Run: `npm run check && npm run lint && npm run test && npm run build`
 Expected: all PASS. Then in `npm run dev`, walk the acceptance checklist:
+
 - Chrome: masthead + menu (mode switch, 3-item picker ordering, Settings/Builder links, Install when available) + footer on all three pages.
 - Home populated + empty; Library grid + local folder; Settings all three sections editing live.
 - Shelf works by hover **and** keyboard focus **and** tap.

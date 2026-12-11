@@ -31,6 +31,7 @@ A crude comic-like placeholder echoing the app's existing `CoverArt` placeholder
 ## 5. Caching
 
 Best-effort enhancement, not a correctness requirement (the fallback already makes offline safe):
+
 - During implementation, test whether `covers.openlibrary.org` sends CORS headers.
 - If CORS allows it: fetch each cover as a blob and persist in IndexedDB (via a dedicated key/store), so a later offline visit still shows the real covers; read cache-first on mount.
 - If CORS blocks blob reads: load covers directly as `<img>` and rely on the browser/service-worker HTTP cache; offline-after-online may fall back to SVGs, which is acceptable.

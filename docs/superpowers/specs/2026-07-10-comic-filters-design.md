@@ -102,12 +102,12 @@ Allowlist after this change: `applyRgbAdjustment`, `applyGammaCorrection`,
 
 ```ts
 interface FilterConfig {
-  id: string;
-  name: string;
-  description?: string;
-  type: string; // descriptive only; engine dispatches on canvasFunctions
-  parameters: { [key: string]: FilterParameter }; // numeric only
-  canvasFunctions?: string[];
+	id: string;
+	name: string;
+	description?: string;
+	type: string; // descriptive only; engine dispatches on canvasFunctions
+	parameters: { [key: string]: FilterParameter }; // numeric only
+	canvasFunctions?: string[];
 }
 ```
 

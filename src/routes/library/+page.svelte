@@ -125,9 +125,7 @@
 	}
 
 	function showCatalog(files: LinkedComic[]) {
-		catalog = [...files].sort((a, b) =>
-			a.path.localeCompare(b.path, undefined, { numeric: true })
-		);
+		catalog = [...files].sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 		covers.clear();
 		for (const file of files) covers.set(file.path, file);
 	}
@@ -147,7 +145,12 @@
 					continue;
 				}
 				signal.throwIfAborted();
-				if (comic.totalPages && comic.size === file.size && comic.lastModified === file.lastModified) continue;
+				if (
+					comic.totalPages &&
+					comic.size === file.size &&
+					comic.lastModified === file.lastModified
+				)
+					continue;
 				const updated: LinkedComic = {
 					folderId: comic.folderId,
 					path: comic.path,
@@ -184,7 +187,8 @@
 		folderFiles.clear();
 		for (const file of files) folderFiles.set(file.path, file);
 		showCatalog(comics);
-		if (folderPath && !comics.some((file) => file.path.startsWith(folderPath))) await browseFolder('', true);
+		if (folderPath && !comics.some((file) => file.path.startsWith(folderPath)))
+			await browseFolder('', true);
 		folderStatus = 'ready';
 		void indexCovers(comics, signal);
 	}
@@ -309,9 +313,10 @@
 			let comic = await comicStorage.getComicMetadata(id);
 			if (!comic?.pages?.length) {
 				const saved = covers.get(file.path);
-				const cover = saved?.size === source.size && saved.lastModified === source.lastModified
-					? saved.thumbnail
-					: undefined;
+				const cover =
+					saved?.size === source.size && saved.lastModified === source.lastModified
+						? saved.thumbnail
+						: undefined;
 				const { pages, thumbnail } = await inspectComic(source, !cover);
 				comic = await comicStorage.getOrCreateComicMetadata({
 					id,
@@ -491,15 +496,20 @@
 			<h2 id="folder-heading">{folder?.name ?? 'Linked folder'}</h2>
 			<div class="actions">
 				{#if catalog.length}
-					<span class="comic-count">{catalog.length} {catalog.length === 1 ? 'comic' : 'comics'}</span>
+					<span class="comic-count">
+						{catalog.length}
+						{catalog.length === 1 ? 'comic' : 'comics'}
+					</span>
 				{/if}
 				{#if folderStatus === 'needsAccess' && folder}
 					<button
 						type="button"
 						class="folder-btn"
 						onclick={reconnectFolder}
-						disabled={selectingFolder}>Reconnect folder</button
+						disabled={selectingFolder}
 					>
+						Reconnect folder
+					</button>
 				{/if}
 				{#if supportsPersistentFolder || supportsFolderSelection}
 					<button type="button" class="folder-btn" onclick={openFolder} disabled={selectingFolder}>
@@ -507,12 +517,17 @@
 					</button>
 				{/if}
 				{#if supportsPersistentFolder && supportsFolderSelection && folder?.kind !== 'selection'}
-					<button type="button" class="folder-btn" onclick={() => folderInput?.click()}
-						>Select for this session</button
-					>
+					<button type="button" class="folder-btn" onclick={() => folderInput?.click()}>
+						Select for this session
+					</button>
 				{/if}
 				{#if folder?.kind === 'persistent' && folderStatus === 'ready'}
-					<button type="button" class="folder-btn" onclick={checkStoredFolder} disabled={indexingCovers}>
+					<button
+						type="button"
+						class="folder-btn"
+						onclick={checkStoredFolder}
+						disabled={indexingCovers}
+					>
 						Rescan folder
 					</button>
 				{/if}
@@ -541,9 +556,9 @@
 		{#if folder && catalog.length > 0}
 			{#if !query && breadcrumbs.length > 0}
 				<nav class="breadcrumbs" aria-label="Folder path">
-					<button type="button" class="folder-btn" onclick={() => browseFolder('')}
-						>{folder.name}</button
-					>
+					<button type="button" class="folder-btn" onclick={() => browseFolder('')}>
+						{folder.name}
+					</button>
 					{#each breadcrumbs as part, index (index)}
 						<span aria-hidden="true">/</span>
 						{#if index === breadcrumbs.length - 1}
@@ -553,8 +568,9 @@
 								type="button"
 								class="folder-btn"
 								onclick={() => browseFolder(breadcrumbs.slice(0, index + 1).join('/') + '/')}
-								>{part}</button
 							>
+								{part}
+							</button>
 						{/if}
 					{/each}
 				</nav>
@@ -566,8 +582,10 @@
 							<button
 								type="button"
 								class="folder-btn subfolder"
-								onclick={() => browseFolder(folderPath + child + '/')}>{child}</button
+								onclick={() => browseFolder(folderPath + child + '/')}
 							>
+								{child}
+							</button>
 						</li>
 					{/each}
 				</ul>
@@ -581,14 +599,20 @@
 							thumbnail={details.thumbnail}
 							meta={(query || !folderPath) && file.path.includes('/')
 								? file.path.slice(0, file.path.lastIndexOf('/'))
-								: details.totalPages ? `${details.totalPages}p · Linked file` : 'Linked file'}
+								: details.totalPages
+									? `${details.totalPages}p · Linked file`
+									: 'Linked file'}
 							onopen={() => openLocalFile(file)}
 						/>
 					{/each}
 				</div>
 				{#if visibleFolder.files.length > visibleLinkedLimit}
 					<div class="state-msg">
-						<button type="button" class="folder-btn" onclick={() => (visibleLinkedLimit += LINKED_PAGE_SIZE)}>
+						<button
+							type="button"
+							class="folder-btn"
+							onclick={() => (visibleLinkedLimit += LINKED_PAGE_SIZE)}
+						>
 							Show more comics
 						</button>
 					</div>
@@ -646,15 +670,17 @@
 		Export your place in each comic. Restore a backup to resume when you reopen the same archives.
 	</p>
 	<div class="actions">
-		<button type="button" class="folder-btn" onclick={exportProgress} disabled={backupBusy}
-			>Export progress</button
-		>
+		<button type="button" class="folder-btn" onclick={exportProgress} disabled={backupBusy}>
+			Export progress
+		</button>
 		<button
 			type="button"
 			class="folder-btn"
 			onclick={() => backupInput?.click()}
-			disabled={backupBusy}>Restore progress</button
+			disabled={backupBusy}
 		>
+			Restore progress
+		</button>
 	</div>
 	<input
 		bind:this={backupInput}

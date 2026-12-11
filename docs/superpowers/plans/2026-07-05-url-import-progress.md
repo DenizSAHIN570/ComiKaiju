@@ -38,8 +38,8 @@ Open `src/lib/store/session.ts`. Add this after the existing `loadingMessage` st
 
 ```ts
 export interface DownloadProgress {
-  loaded: number;
-  total: number | null;
+	loaded: number;
+	total: number | null;
 }
 
 export const downloadProgress = writable<DownloadProgress | null>(null);
@@ -49,7 +49,7 @@ Add this near the other helper functions (e.g. right after `setPage`, or anywher
 
 ```ts
 export function setDownloadProgress(progress: DownloadProgress | null) {
-  downloadProgress.set(progress);
+	downloadProgress.set(progress);
 }
 ```
 
@@ -59,11 +59,11 @@ Create `src/lib/utils/format.ts`:
 
 ```ts
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 Bytes";
-  const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
+	if (bytes === 0) return '0 Bytes';
+	const k = 1024;
+	const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+	const i = Math.floor(Math.log(bytes) / Math.log(k));
+	return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
 }
 ```
 
@@ -77,7 +77,7 @@ Expected: `npm run check` reports 0 errors/0 warnings; the targeted `eslint` cal
 Run `npm run dev`, open `http://localhost:5173` in a browser, open devtools console, run:
 
 ```js
-const m = await import("/src/lib/utils/format.ts");
+const m = await import('/src/lib/utils/format.ts');
 m.formatBytes(0); // "0 Bytes"
 m.formatBytes(1024); // "1 KB"
 m.formatBytes(2097152); // "2 MB"
@@ -106,39 +106,34 @@ Report the diff to the controller and wait for explicit go-ahead before committi
 The current implementation of `handleUrlImport` (for reference — you are replacing the code between the two `try` blocks and the fetch call):
 
 ```ts
-export async function handleUrlImport(
-  url: string,
-  loadComics: () => Promise<void>,
-) {
-  clearError();
-  setLoading(true, "Downloading...");
+export async function handleUrlImport(url: string, loadComics: () => Promise<void>) {
+	clearError();
+	setLoading(true, 'Downloading...');
 
-  let response: Response;
-  try {
-    response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Request failed with status ${response.status}`);
-    }
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to download from URL", err);
-    setError(
-      "Couldn't download from that link. The site may not allow direct downloads.",
-    );
-    setLoading(false);
-    return;
-  }
+	let response: Response;
+	try {
+		response = await fetch(url);
+		if (!response.ok) {
+			throw new Error(`Request failed with status ${response.status}`);
+		}
+	} catch (err) {
+		logger.error('ComicProcessor', 'Failed to download from URL', err);
+		setError("Couldn't download from that link. The site may not allow direct downloads.");
+		setLoading(false);
+		return;
+	}
 
-  try {
-    const blob = await response.blob();
-    const filename = deriveFilenameFromUrl(url);
-    const file = new File([blob], filename, { type: blob.type });
+	try {
+		const blob = await response.blob();
+		const filename = deriveFilenameFromUrl(url);
+		const file = new File([blob], filename, { type: blob.type });
 
-    await handleFile(file, loadComics);
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to read downloaded file", err);
-    setError("Couldn't read the downloaded file.");
-    setLoading(false);
-  }
+		await handleFile(file, loadComics);
+	} catch (err) {
+		logger.error('ComicProcessor', 'Failed to read downloaded file', err);
+		setError("Couldn't read the downloaded file.");
+		setLoading(false);
+	}
 }
 ```
 
@@ -147,24 +142,19 @@ export async function handleUrlImport(
 In `src/lib/services/comicProcessor.ts`, find:
 
 ```ts
-import {
-  setComic,
-  setLoading,
-  setError,
-  clearError,
-} from "$lib/store/session.js";
+import { setComic, setLoading, setError, clearError } from '$lib/store/session.js';
 ```
 
 Replace with:
 
 ```ts
 import {
-  setComic,
-  setLoading,
-  setError,
-  clearError,
-  setDownloadProgress,
-} from "$lib/store/session.js";
+	setComic,
+	setLoading,
+	setError,
+	clearError,
+	setDownloadProgress
+} from '$lib/store/session.js';
 ```
 
 - [ ] **Step 2: Replace `handleUrlImport`'s body**
@@ -172,69 +162,62 @@ import {
 Replace the entire `handleUrlImport` function with:
 
 ```ts
-export async function handleUrlImport(
-  url: string,
-  loadComics: () => Promise<void>,
-) {
-  clearError();
-  setLoading(true, "Downloading...");
-  setDownloadProgress(null);
+export async function handleUrlImport(url: string, loadComics: () => Promise<void>) {
+	clearError();
+	setLoading(true, 'Downloading...');
+	setDownloadProgress(null);
 
-  let response: Response;
-  try {
-    response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Request failed with status ${response.status}`);
-    }
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to download from URL", err);
-    setError(
-      "Couldn't download from that link. The site may not allow direct downloads.",
-    );
-    setDownloadProgress(null);
-    setLoading(false);
-    return;
-  }
+	let response: Response;
+	try {
+		response = await fetch(url);
+		if (!response.ok) {
+			throw new Error(`Request failed with status ${response.status}`);
+		}
+	} catch (err) {
+		logger.error('ComicProcessor', 'Failed to download from URL', err);
+		setError("Couldn't download from that link. The site may not allow direct downloads.");
+		setDownloadProgress(null);
+		setLoading(false);
+		return;
+	}
 
-  try {
-    const contentLengthHeader = response.headers.get("Content-Length");
-    const total = contentLengthHeader ? Number(contentLengthHeader) : null;
-    const contentType = response.headers.get("Content-Type") || "";
+	try {
+		const contentLengthHeader = response.headers.get('Content-Length');
+		const total = contentLengthHeader ? Number(contentLengthHeader) : null;
+		const contentType = response.headers.get('Content-Type') || '';
 
-    const reader = response.body?.getReader();
-    const chunks: Uint8Array[] = [];
-    let loaded = 0;
+		const reader = response.body?.getReader();
+		const chunks: Uint8Array[] = [];
+		let loaded = 0;
 
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          loaded += value.length;
-          setDownloadProgress({
-            loaded,
-            total: total && !Number.isNaN(total) ? total : null,
-          });
-        }
-      }
-    }
+		if (reader) {
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				if (value) {
+					chunks.push(value);
+					loaded += value.length;
+					setDownloadProgress({
+						loaded,
+						total: total && !Number.isNaN(total) ? total : null
+					});
+				}
+			}
+		}
 
-    const blob =
-      chunks.length > 0
-        ? new Blob(chunks, { type: contentType })
-        : await response.blob();
-    const filename = deriveFilenameFromUrl(url);
-    const file = new File([blob], filename, { type: blob.type });
+		const blob =
+			chunks.length > 0 ? new Blob(chunks, { type: contentType }) : await response.blob();
+		const filename = deriveFilenameFromUrl(url);
+		const file = new File([blob], filename, { type: blob.type });
 
-    setDownloadProgress(null);
-    await handleFile(file, loadComics);
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to read downloaded file", err);
-    setError("Couldn't read the downloaded file.");
-    setDownloadProgress(null);
-    setLoading(false);
-  }
+		setDownloadProgress(null);
+		await handleFile(file, loadComics);
+	} catch (err) {
+		logger.error('ComicProcessor', 'Failed to read downloaded file', err);
+		setError("Couldn't read the downloaded file.");
+		setDownloadProgress(null);
+		setLoading(false);
+	}
 }
 ```
 
@@ -273,15 +256,10 @@ cp sample.cbz /home/deniz/Documents/Projects/ComiKaiju/static/test-fixtures/samp
 Run `npm run dev`, open `http://localhost:5173` in a browser, open devtools console, and run:
 
 ```js
-const session = await import("/src/lib/services/comicProcessor.ts");
-const store = await import("/src/lib/store/session.ts");
-const unsub = store.downloadProgress.subscribe((p) =>
-  console.log("progress:", p),
-);
-await session.handleUrlImport(
-  "http://localhost:5173/test-fixtures/sample.cbz",
-  async () => {},
-);
+const session = await import('/src/lib/services/comicProcessor.ts');
+const store = await import('/src/lib/store/session.ts');
+const unsub = store.downloadProgress.subscribe((p) => console.log('progress:', p));
+await session.handleUrlImport('http://localhost:5173/test-fixtures/sample.cbz', async () => {});
 unsub();
 ```
 
@@ -325,27 +303,21 @@ This file uses **tabs** for indentation — match that.
 Find (near the top of the `<script>` block):
 
 ```ts
-import {
-  error,
-  clearError,
-  isLoading,
-  loadingMessage,
-  setError,
-} from "$lib/store/session.js";
+import { error, clearError, isLoading, loadingMessage, setError } from '$lib/store/session.js';
 ```
 
 Replace with:
 
 ```ts
 import {
-  error,
-  clearError,
-  isLoading,
-  loadingMessage,
-  downloadProgress,
-  setError,
-} from "$lib/store/session.js";
-import { formatBytes } from "$lib/utils/format.js";
+	error,
+	clearError,
+	isLoading,
+	loadingMessage,
+	downloadProgress,
+	setError
+} from '$lib/store/session.js';
+import { formatBytes } from '$lib/utils/format.js';
 ```
 
 - [ ] **Step 2: Replace the loading-overlay markup**
@@ -363,7 +335,10 @@ Replace the `{#if $isLoading} ... {/if}` block shown above with:
 					<div class="download-progress-bar">
 						<div
 							class="download-progress-fill"
-							style="width: {Math.min(100, Math.round(($downloadProgress.loaded / $downloadProgress.total) * 100))}%"
+							style="width: {Math.min(
+								100,
+								Math.round(($downloadProgress.loaded / $downloadProgress.total) * 100)
+							)}%"
 						></div>
 					</div>
 					<p class="download-progress-label">
@@ -387,38 +362,38 @@ In the `<style>` block, add this right after the existing `.loading-spinner { ..
 
 ```css
 .download-progress-bar {
-  width: 100%;
-  height: 6px;
-  background-color: var(--color-border);
-  border-radius: 3px;
-  overflow: hidden;
-  margin-top: 0.75rem;
+	width: 100%;
+	height: 6px;
+	background-color: var(--color-border);
+	border-radius: 3px;
+	overflow: hidden;
+	margin-top: 0.75rem;
 }
 
 .download-progress-fill {
-  height: 100%;
-  background-color: var(--color-primary);
-  transition: width 0.2s ease;
+	height: 100%;
+	background-color: var(--color-primary);
+	transition: width 0.2s ease;
 }
 
 .download-progress-bar.indefinite .download-progress-fill {
-  width: 40%;
-  animation: download-indefinite 1.2s ease-in-out infinite;
+	width: 40%;
+	animation: download-indefinite 1.2s ease-in-out infinite;
 }
 
 @keyframes download-indefinite {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(250%);
-  }
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(250%);
+	}
 }
 
 .download-progress-label {
-  margin: 0.5rem 0 0;
-  font-size: 0.85rem;
-  color: var(--color-text-main);
+	margin: 0.5rem 0 0;
+	font-size: 0.85rem;
+	color: var(--color-text-main);
 }
 ```
 
@@ -439,7 +414,7 @@ Confirm the import, and while the "Downloading..." overlay is showing, observe:
 - To see the bytes-downloaded fallback, serve the same fixture from a plain `python3 -m http.server` on a different port (e.g. 8099) from `/tmp/comikaiju-progress-fixture`, without CORS `Access-Control-Expose-Headers` — but note that host will fail the CORS check entirely (no `Access-Control-Allow-Origin`) before any progress could show, since this app requires CORS-permissive hosts to fetch at all. Instead, verify the bytes-downloaded fallback path by testing directly in the console (as in Task 2 Step 4) with a synthetic `Response` object that has no `Content-Length`:
 
 ```js
-const store = await import("/src/lib/store/session.ts");
+const store = await import('/src/lib/store/session.ts');
 store.setDownloadProgress({ loaded: 2200000, total: null });
 ```
 

@@ -1,7 +1,14 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount, type Snippet } from 'svelte';
-	import { error, clearError, isLoading, loadingMessage, downloadProgress, setError } from '#lib/store/session.ts';
+	import {
+		error,
+		clearError,
+		isLoading,
+		loadingMessage,
+		downloadProgress,
+		setError
+	} from '#lib/store/session.ts';
 	import { formatBytes } from '#lib/utils/format.ts';
 	import { themeStore } from '#lib/theme/themeStore.ts';
 	import { readerSettings } from '#lib/reader/readerSettings.ts';
@@ -13,24 +20,29 @@
 	import { publicPages } from '#lib/seo/site.ts';
 
 	let { children }: { children: Snippet } = $props();
-	
+
 	onMount(() => {
-	  // Initialize services
-	  void themeStore.init().catch((err) => logger.error('ThemeStore', 'Failed to initialize theme', err));
-	  readerSettings.init();
-	  initShortcuts();
+		// Initialize services
+		void themeStore
+			.init()
+			.catch((err) => logger.error('ThemeStore', 'Failed to initialize theme', err));
+		readerSettings.init();
+		initShortcuts();
 
 		// Register Service Worker for offline support (Production only)
 		if (!dev && 'serviceWorker' in navigator) {
-			navigator.serviceWorker.register('/service-worker.js', {
-				type: 'module'
-			}).then((registration) => {
-				logger.info('PWA', 'Service Worker registered', { scope: registration.scope });
-			}).catch((error) => {
-				logger.error('PWA', 'Service Worker registration failed', error);
-			});
+			navigator.serviceWorker
+				.register('/service-worker.js', {
+					type: 'module'
+				})
+				.then((registration) => {
+					logger.info('PWA', 'Service Worker registered', { scope: registration.scope });
+				})
+				.catch((error) => {
+					logger.error('PWA', 'Service Worker registration failed', error);
+				});
 		}
-		
+
 		// Global Error Handlers
 		window.onerror = (msg, url, lineNo, columnNo, err) => {
 			const errorMessage = typeof msg === 'string' ? msg : 'An unexpected error occurred';
@@ -55,10 +67,10 @@
 				document.body.classList.remove('mouse-user');
 			}
 		}
-		
+
 		document.addEventListener('mousedown', handleMouseDown);
 		document.addEventListener('keydown', handleKeyDown);
-		
+
 		return () => {
 			document.removeEventListener('mousedown', handleMouseDown);
 			document.removeEventListener('keydown', handleKeyDown);
@@ -66,7 +78,7 @@
 			window.onunhandledrejection = null;
 		};
 	});
-	
+
 	// Auto-clear non-critical errors
 	$effect(() => {
 		if (!$error || $error.severity === 'critical') return;
@@ -97,7 +109,10 @@
 					<div class="download-progress-bar">
 						<div
 							class="download-progress-fill"
-							style="width: {Math.min(100, Math.round(($downloadProgress.loaded / $downloadProgress.total) * 100))}%"
+							style="width: {Math.min(
+								100,
+								Math.round(($downloadProgress.loaded / $downloadProgress.total) * 100)
+							)}%"
 						></div>
 					</div>
 					<p class="download-progress-label">
@@ -168,7 +183,9 @@
 		text-align: center;
 		padding: 2rem;
 		border-radius: 12px;
-		box-shadow: 0 10px 25px -5px color-mix(in srgb, var(--color-text-main) 10%, transparent), 0 8px 10px -6px color-mix(in srgb, var(--color-text-main) 10%, transparent);
+		box-shadow:
+			0 10px 25px -5px color-mix(in srgb, var(--color-text-main) 10%, transparent),
+			0 8px 10px -6px color-mix(in srgb, var(--color-text-main) 10%, transparent);
 		min-width: 200px;
 		background-color: var(--color-bg-surface);
 		color: var(--color-text-main);
@@ -185,8 +202,12 @@
 	}
 
 	@keyframes spin {
-		0% { transform: rotate(0deg); }
-		100% { transform: rotate(360deg); }
+		0% {
+			transform: rotate(0deg);
+		}
+		100% {
+			transform: rotate(360deg);
+		}
 	}
 
 	.download-progress-bar {
@@ -210,8 +231,12 @@
 	}
 
 	@keyframes download-indefinite {
-		0% { transform: translateX(-100%); }
-		100% { transform: translateX(250%); }
+		0% {
+			transform: translateX(-100%);
+		}
+		100% {
+			transform: translateX(250%);
+		}
 	}
 
 	.download-progress-label {
@@ -219,7 +244,7 @@
 		font-size: 0.85rem;
 		color: var(--color-text-main);
 	}
-	
+
 	.global-error {
 		position: fixed;
 		top: 1rem;
@@ -233,23 +258,41 @@
 		overflow: hidden;
 	}
 
-	.global-error.critical { background: color-mix(in srgb, var(--color-status-error) 78%, transparent); color: var(--color-bg-main); }
-	.global-error.error { background: var(--color-status-error); color: var(--color-bg-main); }
-	.global-error.warning { background: var(--color-status-warning); color: var(--color-bg-main); }
-	.global-error.info { background: var(--color-primary); color: var(--color-bg-main); }
-	
-	@keyframes slideIn {
-		from { transform: translateX(100%); opacity: 0; }
-		to { transform: translateX(0); opacity: 1; }
+	.global-error.critical {
+		background: color-mix(in srgb, var(--color-status-error) 78%, transparent);
+		color: var(--color-bg-main);
 	}
-	
+	.global-error.error {
+		background: var(--color-status-error);
+		color: var(--color-bg-main);
+	}
+	.global-error.warning {
+		background: var(--color-status-warning);
+		color: var(--color-bg-main);
+	}
+	.global-error.info {
+		background: var(--color-primary);
+		color: var(--color-bg-main);
+	}
+
+	@keyframes slideIn {
+		from {
+			transform: translateX(100%);
+			opacity: 0;
+		}
+		to {
+			transform: translateX(0);
+			opacity: 1;
+		}
+	}
+
 	.error-content {
 		display: flex;
 		align-items: flex-start;
 		padding: 1rem;
 		gap: 0.75rem;
 	}
-	
+
 	.error-details {
 		flex: 1;
 		display: flex;
@@ -261,7 +304,7 @@
 		opacity: 0.8;
 		margin-top: 0.25rem;
 	}
-	
+
 	.error-dismiss {
 		background: none;
 		border: none;
@@ -272,6 +315,8 @@
 		line-height: 1;
 		opacity: 0.7;
 	}
-	
-	.error-dismiss:hover { opacity: 1; }
+
+	.error-dismiss:hover {
+		opacity: 1;
+	}
 </style>

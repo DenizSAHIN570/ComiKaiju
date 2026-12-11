@@ -1,235 +1,238 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { currentPageIndex, viewSettings } from '../store/session.js';
-  import { readerSettings, type FitMode } from '#lib/reader/readerSettings.ts';
-  import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
-  import type { ComicBook } from '../../types/comic.js';
-  import FilterButton from './FilterButton.svelte';
-  import FilterEditor from './FilterEditor.svelte';
-  import CanvasViewer from './CanvasViewer.svelte';
-  import ScrollViewer from './ScrollViewer.svelte';
-  import { premadeFilters, customFilterStore } from '#lib/store/filterStore.ts';
-  import type { FilterConfig } from '#lib/store/filterStore.ts';
-  import { configValidator } from '#lib/services/configValidator.ts';
-  import { comicStorage } from '#lib/storage/comicStorage.ts';
-  import { logger } from '#lib/services/logger.ts';
+	import { onMount } from 'svelte';
+	import { currentPageIndex, viewSettings } from '../store/session.js';
+	import { readerSettings, type FitMode } from '#lib/reader/readerSettings.ts';
+	import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
+	import type { ComicBook } from '../../types/comic.js';
+	import FilterButton from './FilterButton.svelte';
+	import FilterEditor from './FilterEditor.svelte';
+	import CanvasViewer from './CanvasViewer.svelte';
+	import ScrollViewer from './ScrollViewer.svelte';
+	import { premadeFilters, customFilterStore } from '#lib/store/filterStore.ts';
+	import type { FilterConfig } from '#lib/store/filterStore.ts';
+	import { configValidator } from '#lib/services/configValidator.ts';
+	import { comicStorage } from '#lib/storage/comicStorage.ts';
+	import { logger } from '#lib/services/logger.ts';
 
-  const UI_HIDE_DELAY = 2200;
-  const NARROW_READER = '(max-width: 1050px)';
-  const MAX_ZOOM = 5;
-  const MIN_ZOOM = 0.01;
+	const UI_HIDE_DELAY = 2200;
+	const NARROW_READER = '(max-width: 1050px)';
+	const MAX_ZOOM = 5;
+	const MIN_ZOOM = 0.01;
 
-  export let comic: ComicBook;
-  export let onExtractPage: (index: number) => Promise<Blob>;
-  export let onExit: (() => Promise<void> | void) | undefined = undefined;
+	export let comic: ComicBook;
+	export let onExtractPage: (index: number) => Promise<Blob>;
+	export let onExit: (() => Promise<void> | void) | undefined = undefined;
 
-  let isExiting = false;
-  let isUiVisible = true;
-  let narrowReader = false;
-  let viewOptionsOpen = false;
-  let toolbar: HTMLElement;
-  let viewToggle: HTMLButtonElement;
-  let hideUiTimer: ReturnType<typeof setTimeout> | null = null;
-  let canvasViewerRef: CanvasViewer;
-  let scrollViewerRef: ScrollViewer;
+	let isExiting = false;
+	let isUiVisible = true;
+	let narrowReader = false;
+	let viewOptionsOpen = false;
+	let toolbar: HTMLElement;
+	let viewToggle: HTMLButtonElement;
+	let hideUiTimer: ReturnType<typeof setTimeout> | null = null;
+	let canvasViewerRef: CanvasViewer;
+	let scrollViewerRef: ScrollViewer;
 
-  $: pageLayout = $viewSettings.readingMode === 'vertical' ? 'single' : $viewSettings.pageLayout;
-  $: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout);
-  $: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1);
-  $: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1);
+	$: pageLayout = $viewSettings.readingMode === 'vertical' ? 'single' : $viewSettings.pageLayout;
+	$: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout);
+	$: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1);
+	$: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1);
 
-  // Active numeric filter config for this comic (null = no filter)
-  let customFilterConfig: FilterConfig | null = null;
-  let isEditorOpen = false;
-  let editorInitial: FilterConfig | null = null;
-  let previewBlob: Blob | null = null;
+	// Active numeric filter config for this comic (null = no filter)
+	let customFilterConfig: FilterConfig | null = null;
+	let isEditorOpen = false;
+	let editorInitial: FilterConfig | null = null;
+	let previewBlob: Blob | null = null;
 
-  async function handleExit() {
-    if (!onExit || isExiting) return;
-    isExiting = true;
-    try {
-      await onExit();
-    } finally {
-      isExiting = false;
-    }
-  }
+	async function handleExit() {
+		if (!onExit || isExiting) return;
+		isExiting = true;
+		try {
+			await onExit();
+		} finally {
+			isExiting = false;
+		}
+	}
 
-  // Scroll mode keeps UI always visible
-  $: if ($viewSettings.readingMode === 'vertical') {
-    isUiVisible = true;
-    clearHideTimer();
-  }
+	// Scroll mode keeps UI always visible
+	$: if ($viewSettings.readingMode === 'vertical') {
+		isUiVisible = true;
+		clearHideTimer();
+	}
 
-  function clearHideTimer() {
-    if (hideUiTimer) {
-      clearTimeout(hideUiTimer);
-      hideUiTimer = null;
-    }
-  }
+	function clearHideTimer() {
+		if (hideUiTimer) {
+			clearTimeout(hideUiTimer);
+			hideUiTimer = null;
+		}
+	}
 
-  function toolbarHasFocus() {
-    return toolbar?.contains(document.activeElement);
-  }
+	function toolbarHasFocus() {
+		return toolbar?.contains(document.activeElement);
+	}
 
-  function showUi(autoHide: boolean) {
-    isUiVisible = true;
-    clearHideTimer();
-    if (autoHide && !narrowReader && !toolbarHasFocus() && $viewSettings.readingMode === 'horizontal') {
-      hideUiTimer = setTimeout(() => hideUi(), UI_HIDE_DELAY);
-    }
-  }
+	function showUi(autoHide: boolean) {
+		isUiVisible = true;
+		clearHideTimer();
+		if (
+			autoHide &&
+			!narrowReader &&
+			!toolbarHasFocus() &&
+			$viewSettings.readingMode === 'horizontal'
+		) {
+			hideUiTimer = setTimeout(() => hideUi(), UI_HIDE_DELAY);
+		}
+	}
 
-  function hideUi(force = false) {
-    if ($viewSettings.readingMode === 'vertical') return;
-    if (!force && (narrowReader || toolbarHasFocus() || viewOptionsOpen)) return;
-    clearHideTimer();
-    viewOptionsOpen = false;
-    isUiVisible = false;
-  }
+	function hideUi(force = false) {
+		if ($viewSettings.readingMode === 'vertical') return;
+		if (!force && (narrowReader || toolbarHasFocus() || viewOptionsOpen)) return;
+		clearHideTimer();
+		viewOptionsOpen = false;
+		isUiVisible = false;
+	}
 
-  function handleToolbarFocusOut(event: FocusEvent) {
-    if (event.relatedTarget instanceof Node && toolbar.contains(event.relatedTarget)) return;
-    viewOptionsOpen = false;
-    showUi(true);
-  }
+	function handleToolbarFocusOut(event: FocusEvent) {
+		if (event.relatedTarget instanceof Node && toolbar.contains(event.relatedTarget)) return;
+		viewOptionsOpen = false;
+		showUi(true);
+	}
 
-  function handleToolbarKey(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !viewOptionsOpen) return;
-    event.preventDefault();
-    viewOptionsOpen = false;
-    viewToggle.focus();
-  }
+	function handleToolbarKey(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !viewOptionsOpen) return;
+		event.preventDefault();
+		viewOptionsOpen = false;
+		viewToggle.focus();
+	}
 
-  async function loadCustomFilter() {
-    try {
-      const filter = await comicStorage.loadFilterConfig(comic.id);
-      if (filter) {
-        // Validate before applying
-        const validation = configValidator.validate(filter);
-        if (validation.valid) {
-          customFilterConfig = filter;
-          logger.info('ReaderShell', `Loaded filter: ${filter.name}`);
-        } else {
-          logger.warn('ReaderShell', `Invalid stored filter: ${validation.errors.join(', ')}`);
-        }
-      }
-    } catch (error) {
-      logger.error('ReaderShell', 'Failed to load filter', error);
-    }
-  }
+	async function loadCustomFilter() {
+		try {
+			const filter = await comicStorage.loadFilterConfig(comic.id);
+			if (filter) {
+				// Validate before applying
+				const validation = configValidator.validate(filter);
+				if (validation.valid) {
+					customFilterConfig = filter;
+					logger.info('ReaderShell', `Loaded filter: ${filter.name}`);
+				} else {
+					logger.warn('ReaderShell', `Invalid stored filter: ${validation.errors.join(', ')}`);
+				}
+			}
+		} catch (error) {
+			logger.error('ReaderShell', 'Failed to load filter', error);
+		}
+	}
 
-  // Single entry point for selecting a built-in filter, applying a custom one,
-  // or clearing (config === null). Persists the choice on the comic record.
-  async function applyFilterConfig(config: FilterConfig | null) {
-    try {
-      if (config) {
-        const validation = configValidator.validate(config);
-        if (!validation.valid) {
-          logger.error('ReaderShell', `Invalid filter config: ${validation.errors.join(', ')}`);
-          return;
-        }
-      }
+	// Single entry point for selecting a built-in filter, applying a custom one,
+	// or clearing (config === null). Persists the choice on the comic record.
+	async function applyFilterConfig(config: FilterConfig | null) {
+		try {
+			if (config) {
+				const validation = configValidator.validate(config);
+				if (!validation.valid) {
+					logger.error('ReaderShell', `Invalid filter config: ${validation.errors.join(', ')}`);
+					return;
+				}
+			}
 
-      await comicStorage.saveFilterConfig(comic.id, config);
-      customFilterConfig = config;
-      logger.info('ReaderShell', config ? `Applied filter: ${config.name}` : 'Cleared filter');
-    } catch (error) {
-      logger.error('ReaderShell', 'Failed to apply filter', error);
-    }
-  }
+			await comicStorage.saveFilterConfig(comic.id, config);
+			customFilterConfig = config;
+			logger.info('ReaderShell', config ? `Applied filter: ${config.name}` : 'Cleared filter');
+		} catch (error) {
+			logger.error('ReaderShell', 'Failed to apply filter', error);
+		}
+	}
 
-  async function saveCustom(config: FilterConfig) {
-    await customFilterStore.save(config);
-    await applyFilterConfig(config);
-  }
+	async function saveCustom(config: FilterConfig) {
+		await customFilterStore.save(config);
+		await applyFilterConfig(config);
+	}
 
-  async function deleteCustom(id: string) {
-    await customFilterStore.remove(id);
-    if (customFilterConfig?.id === id) await applyFilterConfig(null);
-  }
+	async function deleteCustom(id: string) {
+		await customFilterStore.remove(id);
+		if (customFilterConfig?.id === id) await applyFilterConfig(null);
+	}
 
-  // Grab the current page as a preview source, then open the editor.
-  async function openEditorWith(config: FilterConfig | null) {
-    try {
-      previewBlob = await onExtractPage($currentPageIndex);
-    } catch {
-      previewBlob = null;
-    }
-    editorInitial = config;
-    isEditorOpen = true;
-  }
+	// Grab the current page as a preview source, then open the editor.
+	async function openEditorWith(config: FilterConfig | null) {
+		try {
+			previewBlob = await onExtractPage($currentPageIndex);
+		} catch {
+			previewBlob = null;
+		}
+		editorInitial = config;
+		isEditorOpen = true;
+	}
 
-  function handleEditorToggle() {
-    if (isEditorOpen) {
-      isEditorOpen = false;
-    } else {
-      const active = customFilterConfig?.id.startsWith('custom-')
-        ? customFilterConfig
-        : null;
-      openEditorWith(active);
-    }
-  }
+	function handleEditorToggle() {
+		if (isEditorOpen) {
+			isEditorOpen = false;
+		} else {
+			const active = customFilterConfig?.id.startsWith('custom-') ? customFilterConfig : null;
+			openEditorWith(active);
+		}
+	}
 
-  function handleApplyFilterEvent(event: Event) {
-    const detail = (event as CustomEvent).detail as { filterId?: string } | undefined;
-    const id = detail?.filterId;
-    if (!id || id === 'none') {
-      applyFilterConfig(null);
-      return;
-    }
-    const filter = premadeFilters.find((f) => f.id === id);
-    if (filter) applyFilterConfig(structuredClone(filter));
-  }
+	function handleApplyFilterEvent(event: Event) {
+		const detail = (event as CustomEvent).detail as { filterId?: string } | undefined;
+		const id = detail?.filterId;
+		if (!id || id === 'none') {
+			applyFilterConfig(null);
+			return;
+		}
+		const filter = premadeFilters.find((f) => f.id === id);
+		if (filter) applyFilterConfig(structuredClone(filter));
+	}
 
-  function goToPage(index: number | null) {
-    if (index === null) return;
-    if ($viewSettings.readingMode === 'vertical') scrollViewerRef?.goToPage(index);
-    else currentPageIndex.set(index);
-  }
+	function goToPage(index: number | null) {
+		if (index === null) return;
+		if ($viewSettings.readingMode === 'vertical') scrollViewerRef?.goToPage(index);
+		else currentPageIndex.set(index);
+	}
 
-  function adjustZoom(factor: number) {
-    viewSettings.update((s) => ({
-      ...s,
-      zoomLevel: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s.zoomLevel * factor))
-    }));
-  }
+	function adjustZoom(factor: number) {
+		viewSettings.update((s) => ({
+			...s,
+			zoomLevel: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s.zoomLevel * factor))
+		}));
+	}
 
-  function resetZoom() {
-    viewSettings.update((s) => ({ ...s, zoomLevel: 1 }));
-  }
+	function resetZoom() {
+		viewSettings.update((s) => ({ ...s, zoomLevel: 1 }));
+	}
 
-  function reapplyFit() {
-    canvasViewerRef?.triggerFitApply();
-  }
+	function reapplyFit() {
+		canvasViewerRef?.triggerFitApply();
+	}
 
-  // Route reader controls through readerSettings so changes persist and stay
-  // in sync with the Settings page (readerSettings applies to viewSettings).
-  function switchMode() {
-    readerSettings.update({
-      readingMode: $viewSettings.readingMode === 'vertical' ? 'horizontal' : 'vertical'
-    });
-  }
+	// Route reader controls through readerSettings so changes persist and stay
+	// in sync with the Settings page (readerSettings applies to viewSettings).
+	function switchMode() {
+		readerSettings.update({
+			readingMode: $viewSettings.readingMode === 'vertical' ? 'horizontal' : 'vertical'
+		});
+	}
 
-  onMount(() => {
-    const narrow = window.matchMedia(NARROW_READER);
-    function updateViewport() {
-      narrowReader = narrow.matches;
-      viewOptionsOpen = false;
-      showUi(true);
-    }
-    updateViewport();
-    narrow.addEventListener('change', updateViewport);
-    window.addEventListener('filter-editor-toggle', handleEditorToggle);
-    window.addEventListener('apply-filter', handleApplyFilterEvent);
-    void customFilterStore.init();
-    void loadCustomFilter();
-    return () => {
-      narrow.removeEventListener('change', updateViewport);
-      window.removeEventListener('filter-editor-toggle', handleEditorToggle);
-      window.removeEventListener('apply-filter', handleApplyFilterEvent);
-      clearHideTimer();
-    };
-  });
+	onMount(() => {
+		const narrow = window.matchMedia(NARROW_READER);
+		function updateViewport() {
+			narrowReader = narrow.matches;
+			viewOptionsOpen = false;
+			showUi(true);
+		}
+		updateViewport();
+		narrow.addEventListener('change', updateViewport);
+		window.addEventListener('filter-editor-toggle', handleEditorToggle);
+		window.addEventListener('apply-filter', handleApplyFilterEvent);
+		void customFilterStore.init();
+		void loadCustomFilter();
+		return () => {
+			narrow.removeEventListener('change', updateViewport);
+			window.removeEventListener('filter-editor-toggle', handleEditorToggle);
+			window.removeEventListener('apply-filter', handleApplyFilterEvent);
+			clearHideTimer();
+		};
+	});
 </script>
 
 <svelte:window on:keydown={handleToolbarKey} />
@@ -265,7 +268,13 @@
 	>
 		<div class="reader-heading">
 			{#if onExit}
-				<button type="button" class="back-button" on:click={handleExit} disabled={isExiting} aria-label="Go back">
+				<button
+					type="button"
+					class="back-button"
+					on:click={handleExit}
+					disabled={isExiting}
+					aria-label="Go back"
+				>
 					<span class="arrow" aria-hidden="true">←</span>
 					<span>{isExiting ? 'Saving…' : 'Back'}</span>
 				</button>
@@ -289,7 +298,9 @@
 				on:click={() => goToPage(previousPage)}
 				disabled={previousPage === null}
 				aria-label="Previous page"
-			>← Prev</button>
+			>
+				← Prev
+			</button>
 
 			<div class="view-controls" class:expanded={viewOptionsOpen}>
 				<button
@@ -299,7 +310,9 @@
 					on:click={() => (viewOptionsOpen = !viewOptionsOpen)}
 					aria-expanded={viewOptionsOpen}
 					aria-controls="reader-view-options"
-				>View <span aria-hidden="true">{viewOptionsOpen ? '▴' : '▾'}</span></button>
+				>
+					View <span aria-hidden="true">{viewOptionsOpen ? '▴' : '▾'}</span>
+				</button>
 				<div class="view-options" id="reader-view-options">
 					<div class="zoom-controls" role="group" aria-label="Zoom">
 						<button type="button" on:click={() => adjustZoom(0.9)} aria-label="Zoom out">−</button>
@@ -315,7 +328,8 @@
 							<select
 								class="page-layout"
 								value={$viewSettings.pageLayout}
-								on:change={(e) => readerSettings.update({ pageLayout: e.currentTarget.value as PageLayout })}
+								on:change={(e) =>
+									readerSettings.update({ pageLayout: e.currentTarget.value as PageLayout })}
 								aria-label="Page layout"
 							>
 								<option value="single">Single page</option>
@@ -324,14 +338,20 @@
 						{/if}
 						<select
 							value={$viewSettings.fitMode}
-							on:change={(e) => readerSettings.update({ fitMode: e.currentTarget.value as FitMode })}
+							on:change={(e) =>
+								readerSettings.update({ fitMode: e.currentTarget.value as FitMode })}
 							aria-label="Page fit"
 						>
 							<option value="fit-width">Fit Width</option>
 							<option value="fit-height">Fit Height</option>
 							<option value="original">Original Size</option>
 						</select>
-						<button type="button" on:click={switchMode} aria-label="Switch reading mode" class="mode-toggle">
+						<button
+							type="button"
+							on:click={switchMode}
+							aria-label="Switch reading mode"
+							class="mode-toggle"
+						>
 							{$viewSettings.readingMode === 'vertical' ? 'Page mode' : 'Scroll mode'}
 						</button>
 					</div>
@@ -347,21 +367,29 @@
 				on:click={() => goToPage(nextPage)}
 				disabled={nextPage === null}
 				aria-label="Next page"
-			>Next →</button>
+			>
+				Next →
+			</button>
 		</div>
 	</div>
 
 	{#if $viewSettings.readingMode === 'vertical'}
-		<ScrollViewer bind:this={scrollViewerRef} {comic} {onExtractPage} onShowUi={showUi} {customFilterConfig} />
+		<ScrollViewer
+			bind:this={scrollViewerRef}
+			{comic}
+			{onExtractPage}
+			onShowUi={showUi}
+			{customFilterConfig}
+		/>
 	{:else}
 		<CanvasViewer
-		  bind:this={canvasViewerRef}
-		  {comic}
-		  {onExtractPage}
-		  isUiVisible={isUiVisible}
-		  onShowUi={showUi}
-		  onHideUi={hideUi}
-		  customFilterConfig={customFilterConfig}
+			bind:this={canvasViewerRef}
+			{comic}
+			{onExtractPage}
+			{isUiVisible}
+			onShowUi={showUi}
+			onHideUi={hideUi}
+			{customFilterConfig}
 		/>
 	{/if}
 </div>
@@ -394,9 +422,13 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
-		padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
-			1rem max(1rem, env(safe-area-inset-left));
-		background: linear-gradient(180deg, color-mix(in srgb, var(--color-bg-main) 85%, transparent) 0%, transparent 100%);
+		padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 1rem
+			max(1rem, env(safe-area-inset-left));
+		background: linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--color-bg-main) 85%, transparent) 0%,
+			transparent 100%
+		);
 		gap: 1rem;
 		pointer-events: none;
 		transition: opacity 0.25s ease;
@@ -573,7 +605,8 @@
 			display: none;
 			position: absolute;
 			inset-block-start: calc(100% + 0.25rem);
-			inset-inline: max(0.625rem, env(safe-area-inset-left)) max(0.625rem, env(safe-area-inset-right));
+			inset-inline: max(0.625rem, env(safe-area-inset-left))
+				max(0.625rem, env(safe-area-inset-right));
 			max-width: 26rem;
 			margin-inline: auto;
 			padding: 0.625rem;

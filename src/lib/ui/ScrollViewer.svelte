@@ -32,9 +32,7 @@
 	// fit-height / original pages can exceed the viewport width, so allow
 	// horizontal scroll for them (and whenever zoomed past 1).
 	$: overflowX =
-		$viewSettings.zoomLevel > 1 || $viewSettings.fitMode !== 'fit-width'
-			? 'auto'
-			: 'hidden';
+		$viewSettings.zoomLevel > 1 || $viewSettings.fitMode !== 'fit-width' ? 'auto' : 'hidden';
 
 	// Per-page image sizing for the webtoon viewer, mirroring the page-mode fit
 	// options: fit-width fills the container width, fit-height sizes each page to
@@ -206,13 +204,13 @@
 				break;
 			case '+':
 			case '=':
-				viewSettings.update(s => ({ ...s, zoomLevel: Math.min(MAX_ZOOM, s.zoomLevel * 1.2) }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: Math.min(MAX_ZOOM, s.zoomLevel * 1.2) }));
 				break;
 			case '-':
-				viewSettings.update(s => ({ ...s, zoomLevel: Math.max(MIN_ZOOM, s.zoomLevel / 1.2) }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: Math.max(MIN_ZOOM, s.zoomLevel / 1.2) }));
 				break;
 			case '0':
-				viewSettings.update(s => ({ ...s, zoomLevel: 1 }));
+				viewSettings.update((s) => ({ ...s, zoomLevel: 1 }));
 				break;
 		}
 	}
@@ -227,7 +225,7 @@
 		if (event.ctrlKey || event.metaKey) {
 			event.preventDefault();
 			const factor = event.deltaY > 0 ? 0.9 : 1.1;
-			viewSettings.update(s => ({
+			viewSettings.update((s) => ({
 				...s,
 				zoomLevel: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s.zoomLevel * factor))
 			}));
@@ -250,9 +248,15 @@
 		if (!isPinching || pinchPointers.size < 2) return;
 		const pts = Array.from(pinchPointers.values());
 		const newDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-		if (pinchStartDistance === 0) { pinchStartDistance = newDist; return; }
-		const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchStartZoom * (newDist / pinchStartDistance)));
-		viewSettings.update(s => ({ ...s, zoomLevel: newZoom }));
+		if (pinchStartDistance === 0) {
+			pinchStartDistance = newDist;
+			return;
+		}
+		const newZoom = Math.min(
+			MAX_ZOOM,
+			Math.max(MIN_ZOOM, pinchStartZoom * (newDist / pinchStartDistance))
+		);
+		viewSettings.update((s) => ({ ...s, zoomLevel: newZoom }));
 	}
 
 	function handlePointerUp(event: PointerEvent) {
@@ -352,11 +356,7 @@
 	});
 </script>
 
-<div
-	class="scroll-viewer"
-	bind:this={container}
-	style="overflow-x: {overflowX};"
->
+<div class="scroll-viewer" bind:this={container} style="overflow-x: {overflowX};">
 	<div class="pages">
 		{#each Array.from({ length: comic.totalPages }, (_, i) => i) as i (i)}
 			<div class="page-wrapper" data-index={i}>

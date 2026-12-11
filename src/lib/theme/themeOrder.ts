@@ -1,8 +1,8 @@
-import type { Theme } from "./themeSchema";
+import type { Theme } from './themeSchema';
 
 export interface ThemeMetaEntry {
-  createdAt?: number;
-  lastUsedAt?: number;
+	createdAt?: number;
+	lastUsedAt?: number;
 }
 export type ThemeMeta = Record<string, ThemeMetaEntry>;
 
@@ -13,21 +13,17 @@ export type ThemeMeta = Record<string, ThemeMetaEntry>;
  * (input order preserved where there is no usage data, thanks to stable sort).
  */
 export function orderThemesForPicker(
-  themes: Theme[],
-  meta: ThemeMeta,
-  presetIds: Set<string>,
-  limit = 3,
+	themes: Theme[],
+	meta: ThemeMeta,
+	presetIds: Set<string>,
+	limit = 3
 ): Theme[] {
-  const customs = themes
-    .filter((th) => !presetIds.has(th.id))
-    .sort(
-      (a, b) => (meta[b.id]?.createdAt ?? 0) - (meta[a.id]?.createdAt ?? 0),
-    );
-  const seen = new Set(customs.map((th) => th.id));
-  const rest = themes
-    .filter((th) => !seen.has(th.id))
-    .sort(
-      (a, b) => (meta[b.id]?.lastUsedAt ?? 0) - (meta[a.id]?.lastUsedAt ?? 0),
-    );
-  return [...customs, ...rest].slice(0, limit);
+	const customs = themes
+		.filter((th) => !presetIds.has(th.id))
+		.sort((a, b) => (meta[b.id]?.createdAt ?? 0) - (meta[a.id]?.createdAt ?? 0));
+	const seen = new Set(customs.map((th) => th.id));
+	const rest = themes
+		.filter((th) => !seen.has(th.id))
+		.sort((a, b) => (meta[b.id]?.lastUsedAt ?? 0) - (meta[a.id]?.lastUsedAt ?? 0));
+	return [...customs, ...rest].slice(0, limit);
 }

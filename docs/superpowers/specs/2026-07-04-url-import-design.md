@@ -23,10 +23,7 @@ No new services beyond one small UI component; everything else extends existing 
 Add:
 
 ```ts
-export async function handleUrlImport(
-  url: string,
-  loadComics: () => Promise<void>,
-);
+export async function handleUrlImport(url: string, loadComics: () => Promise<void>);
 ```
 
 Behavior:

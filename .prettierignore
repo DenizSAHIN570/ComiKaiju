@@ -1,0 +1,11 @@
+# Generated / vendored
+build/
+.svelte-kit/
+static/libarchive/
+package-lock.json
+
+# Local tooling and scratch
+.worktrees/
+.superpowers/
+.claude/
+Task/
