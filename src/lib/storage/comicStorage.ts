@@ -5,14 +5,24 @@ import type {
   ComicBook,
   FileSystemItem,
   BlobRecord,
+  LinkedComic,
+  LinkedComicSource,
 } from "../../types/comic.js";
 import type { FilterConfig } from "../../types/filterConfig.js";
 import { calculateHash } from "../utils/hash.js";
 import { logger } from "../services/logger.js";
+import { linkedReadingHistory } from "./linkedHistory.js";
+import {
+  latestProgress,
+  readingTimestamp,
+  type ReadingProgressEntry,
+} from "./progressBackup.js";
+
+type LibraryComic = FileSystemItem & { metadata?: ComicBook };
 
 class ComicStorageManager {
   private dbName = "ComicReaderFilesDB";
-  private dbVersion = 5; // Incremented for contentHash index
+  private dbVersion = 6;
 
   // Stores
   private storeName = "comicFiles"; // Legacy
@@ -20,7 +30,9 @@ class ComicStorageManager {
   private blobsStoreName = "blobs";
   private pagesStoreName = "comicPages";
   private metadataStoreName = "comicMetadata";
+  private linkedStoreName = "linkedComics";
   private settingsStoreName = "settings";
+  private pendingProgressKey = "pendingReadingProgress";
 
   private db: IDBDatabase | null = null;
   private initPromise: Promise<void> | null = null;
@@ -30,7 +42,7 @@ class ComicStorageManager {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      this.db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(this.dbName, this.dbVersion);
 
         request.onerror = () => reject(new Error("Failed to open database"));
@@ -67,6 +79,11 @@ class ComicStorageManager {
             db.createObjectStore(this.settingsStoreName);
           }
 
+          if (!db.objectStoreNames.contains(this.linkedStoreName)) {
+            const linked = db.createObjectStore(this.linkedStoreName, { keyPath: ["folderId", "path"] });
+            linked.createIndex("folderId", "folderId");
+          }
+
           // File System Stores (Merged from fileSystem.ts)
           if (!db.objectStoreNames.contains(this.itemsStoreName)) {
             const itemStore = db.createObjectStore(this.itemsStoreName, {
@@ -96,7 +113,16 @@ class ComicStorageManager {
           }
         };
       });
-    })();
+      database.onversionchange = () => {
+        database.close();
+        this.db = null;
+        this.initPromise = null;
+      };
+      this.db = database;
+    })().catch((error) => {
+      this.initPromise = null;
+      throw error;
+    });
 
     return this.initPromise;
   }
@@ -132,62 +158,11 @@ class ComicStorageManager {
     file: File,
     options?: { thumbnail?: string },
   ): Promise<FileSystemItem> {
-    const db = await this.ensureDB();
-    const hash = await calculateHash(file);
-
-    // 0. Check for existing file (Deduplication via Index)
-    const existingItem = await new Promise<FileSystemItem | undefined>(
-      (resolve) => {
-        const tx = db.transaction(this.itemsStoreName, "readonly");
-        const store = tx.objectStore(this.itemsStoreName);
-        // We need to check if the index exists, assuming init() ran it should.
-        if (store.indexNames.contains("contentHash")) {
-          const index = store.index("contentHash");
-          const req = index.get(hash);
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(undefined);
-        } else {
-          // Fallback scan if migration failed for some reason (unlikely)
-          resolve(undefined);
-        }
-      },
-    );
-
-    if (existingItem) {
-      logger.info(
-        "ComicStorage",
-        `Duplicate file detected, returning existing: ${existingItem.name}`,
-      );
-      return existingItem;
-    }
-
     const buffer = await file.arrayBuffer();
-
-    // 1. Check/Save Blob (Deduplication)
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(this.blobsStoreName, "readwrite");
-      const store = tx.objectStore(this.blobsStoreName);
-      const getReq = store.get(hash);
-
-      getReq.onsuccess = () => {
-        const record = getReq.result as BlobRecord;
-        if (record) {
-          record.refCount++;
-          store.put(record);
-        } else {
-          store.add({
-            hash,
-            data: buffer,
-            refCount: 1,
-          } as BlobRecord);
-        }
-      };
-
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(new Error("Failed to save blob"));
-    });
-
-    // 2. Create File Entry
+    const [db, hash] = await Promise.all([
+      this.ensureDB(),
+      calculateHash(buffer),
+    ]);
     const item: FileSystemItem = {
       id: crypto.randomUUID(),
       name: file.name,
@@ -201,12 +176,45 @@ class ComicStorageManager {
     };
 
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(this.itemsStoreName, "readwrite");
-      const store = tx.objectStore(this.itemsStoreName);
-      const request = store.add(item);
+      const tx = db.transaction(
+        [this.itemsStoreName, this.blobsStoreName],
+        "readwrite",
+      );
+      const items = tx.objectStore(this.itemsStoreName);
+      const blobs = tx.objectStore(this.blobsStoreName);
+      const request = items.index("contentHash").get(hash);
+      let savedItem = item;
 
-      request.onsuccess = () => resolve(item);
-      request.onerror = () => reject(new Error("Failed to save file item"));
+      request.onsuccess = () => {
+        const existing = request.result as FileSystemItem | undefined;
+        if (existing) {
+          savedItem = existing;
+          if (!existing.thumbnail && options?.thumbnail) {
+            savedItem = { ...existing, thumbnail: options.thumbnail };
+            items.put(savedItem);
+          }
+          // Repair a blob missing from a legacy entry when its bytes are reimported.
+          const blobKey = blobs.getKey(hash);
+          blobKey.onsuccess = () => {
+            if (blobKey.result !== undefined) return;
+            const count = items.index("contentHash").count(hash);
+            count.onsuccess = () => {
+              blobs.put({
+                hash,
+                data: buffer,
+                refCount: count.result,
+              } satisfies BlobRecord);
+            };
+          };
+          return;
+        }
+
+        blobs.put({ hash, data: buffer, refCount: 1 } satisfies BlobRecord);
+        items.add(item);
+      };
+
+      tx.oncomplete = () => resolve(savedItem);
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to save comic"));
     });
   }
 
@@ -228,50 +236,78 @@ class ComicStorageManager {
     });
   }
 
-  async getRecentFiles(limit = 12): Promise<FileSystemItem[]> {
+  async getRecentComics(limit = 12): Promise<LibraryComic[]> {
+    const comics = await this.getLibraryComics();
+    return comics.slice(0, limit);
+  }
+
+  async getLibraryComics(): Promise<LibraryComic[]> {
     const db = await this.ensureDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(this.itemsStoreName, "readonly");
-      const store = tx.objectStore(this.itemsStoreName);
-      const index = store.index("updatedAt");
-      const request = index.openCursor(null, "prev");
-      const results: FileSystemItem[] = [];
-
-      request.onsuccess = (event) => {
-        const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result;
-        if (cursor && results.length < limit) {
-          const item = cursor.value;
-          if (item.type === "file" || !item.type) {
-            results.push(item as FileSystemItem);
-          }
-          cursor.continue();
-        } else {
-          resolve(results);
-        }
+      const tx = db.transaction(
+        [this.itemsStoreName, this.metadataStoreName],
+        "readonly",
+      );
+      const items = tx.objectStore(this.itemsStoreName).getAll();
+      const metadata = tx.objectStore(this.metadataStoreName).getAll();
+      tx.oncomplete = () => {
+        const byId = new Map(
+          (metadata.result as ComicBook[]).map((comic) => [comic.id, comic]),
+        );
+        const comics = (items.result as FileSystemItem[])
+          .filter((item) => item.type === "file" || !item.type)
+          .map((item) => {
+            const comic = byId.get(item.id);
+            if (!comic) return item;
+            const lastRead = readingTimestamp(comic.lastRead);
+            return {
+              ...item,
+              metadata: {
+                ...comic,
+                lastRead: lastRead === null ? undefined : new Date(lastRead),
+              },
+            };
+          });
+        comics.sort(
+          (a: LibraryComic, b: LibraryComic) =>
+            (readingTimestamp(b.metadata?.lastRead) ?? -1) -
+              (readingTimestamp(a.metadata?.lastRead) ?? -1) ||
+            b.updatedAt - a.updatedAt ||
+            a.id.localeCompare(b.id),
+        );
+        resolve(comics);
       };
-      request.onerror = () => reject(new Error("Failed to fetch recent files"));
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to list comics"));
     });
   }
 
   async getFile(id: string): Promise<File | null> {
     const db = await this.ensureDB();
 
-    const item = await this.getItem(id);
-    if (!item || !item.contentHash) return null;
-
-    const blobRecord = await new Promise<BlobRecord>((resolve, reject) => {
-      const tx = db.transaction(this.blobsStoreName, "readonly");
-      const store = tx.objectStore(this.blobsStoreName);
-      const req = store.get(item.contentHash!);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(new Error("Failed to get blob"));
-    });
-
-    if (!blobRecord) return null;
-
-    return new File([blobRecord.data], item.name, {
-      type: item.mimeType || "application/octet-stream",
-      lastModified: item.updatedAt,
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        [this.itemsStoreName, this.blobsStoreName],
+        "readonly",
+      );
+      const request = tx.objectStore(this.itemsStoreName).get(id);
+      let file: File | null = null;
+      request.onsuccess = () => {
+        const item = request.result as FileSystemItem | undefined;
+        if (!item?.contentHash) return;
+        const blob = tx.objectStore(this.blobsStoreName).get(item.contentHash);
+        blob.onsuccess = () => {
+          const record = blob.result as BlobRecord | undefined;
+          if (record) {
+            file = new File([record.data], item.name, {
+              type: item.mimeType || "application/octet-stream",
+              lastModified: item.updatedAt,
+            });
+          }
+        };
+      };
+      tx.oncomplete = () => resolve(file);
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to read comic file"));
     });
   }
 
@@ -289,62 +325,57 @@ class ComicStorageManager {
   async deleteComic(id: string): Promise<void> {
     const db = await this.ensureDB();
 
-    // 1. Get Item to find Hash
-    const item = await this.getItem(id);
-
-    // 2. Transaction across all stores
     return new Promise((resolve, reject) => {
-      const stores = [
-        this.itemsStoreName,
-        this.metadataStoreName,
-        this.pagesStoreName,
-      ];
-      // Only include blobs if we have a hash to check
-      if (item?.contentHash) {
-        stores.push(this.blobsStoreName);
-      }
+      const tx = db.transaction(
+        [
+          this.itemsStoreName,
+          this.blobsStoreName,
+          this.metadataStoreName,
+          this.pagesStoreName,
+        ],
+        "readwrite",
+      );
+      const items = tx.objectStore(this.itemsStoreName);
+      const blobs = tx.objectStore(this.blobsStoreName);
+      const item = items.get(id);
+      item.onsuccess = () => {
+        const hash = (item.result as FileSystemItem | undefined)?.contentHash;
+        items.delete(id);
+        if (!hash) return;
 
-      const tx = db.transaction(stores, "readwrite");
+        const remaining = items.index("contentHash").count(hash);
+        remaining.onsuccess = () => {
+          if (remaining.result === 0) {
+            blobs.delete(hash);
+            return;
+          }
+          const blob = blobs.get(hash);
+          blob.onsuccess = () => {
+            const record = blob.result as BlobRecord | undefined;
+            if (record) blobs.put({ ...record, refCount: remaining.result });
+          };
+        };
+      };
 
-      // Delete Item & Metadata
-      tx.objectStore(this.itemsStoreName).delete(id);
       tx.objectStore(this.metadataStoreName).delete(id);
-      // We should also delete cached pages for this comic
-      // Index deletion is harder, usually we just let them stale or need a cursor
-      // For now, let's leave pages or clear them if we can efficiently.
-      // Clearing pages by index requires opening a cursor on the index.
-      const pagesIndex = tx.objectStore(this.pagesStoreName).index("comicId");
-      const pagesReq = pagesIndex.openKeyCursor(IDBKeyRange.only(id));
+      const pages = tx.objectStore(this.pagesStoreName);
+      const pagesReq = pages
+        .index("comicId")
+        .openKeyCursor(IDBKeyRange.only(id));
       pagesReq.onsuccess = () => {
         const cursor = pagesReq.result;
         if (cursor) {
-          tx.objectStore(this.pagesStoreName).delete(cursor.primaryKey);
+          pages.delete(cursor.primaryKey);
           cursor.continue();
         }
       };
-
-      // Handle Blob Reference Counting
-      if (item?.contentHash) {
-        const blobStore = tx.objectStore(this.blobsStoreName);
-        const getBlob = blobStore.get(item.contentHash);
-        getBlob.onsuccess = () => {
-          const blobRecord = getBlob.result as BlobRecord;
-          if (blobRecord) {
-            blobRecord.refCount--;
-            if (blobRecord.refCount <= 0) {
-              blobStore.delete(item.contentHash!);
-            } else {
-              blobStore.put(blobRecord);
-            }
-          }
-        };
-      }
 
       tx.oncomplete = () => {
         logger.info("ComicStorage", `Comic deleted: ${id}`);
         resolve();
       };
-      tx.onerror = () => reject(new Error("Failed to delete comic"));
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to delete comic"));
     });
   }
 
@@ -433,17 +464,66 @@ class ComicStorageManager {
     });
   }
 
-  async saveComicMetadata(comic: ComicBook): Promise<void> {
+  async getOrCreateComicMetadata(comic: ComicBook): Promise<ComicBook> {
     const db = await this.ensureDB();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.metadataStoreName, "readwrite");
-      const store = transaction.objectStore(this.metadataStoreName);
-      // Simple deep clone to ensure no proxies
-      const cleanComic = JSON.parse(JSON.stringify(comic));
-      const request = store.put(cleanComic);
+      const tx = db.transaction(
+        [this.itemsStoreName, this.metadataStoreName, this.settingsStoreName],
+        "readwrite",
+      );
+      const metadata = tx.objectStore(this.metadataStoreName);
+      const settings = tx.objectStore(this.settingsStoreName);
+      if (!comic.id.startsWith("local:")) {
+        const item = tx.objectStore(this.itemsStoreName).getKey(comic.id);
+        item.onsuccess = () => {
+          if (item.result === undefined) tx.abort();
+        };
+      }
+      const getComic = metadata.get(comic.id);
+      let saved: ComicBook;
 
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve();
+      getComic.onsuccess = () => {
+        const existing = getComic.result as ComicBook | undefined;
+        saved = existing ?? comic;
+        if (existing && !existing.pages?.length) {
+          saved = {
+            ...existing,
+            pages: comic.pages,
+            totalPages: comic.totalPages,
+            currentPage: Math.min(
+              existing.currentPage ?? 0,
+              Math.max(0, comic.totalPages - 1),
+            ),
+          };
+        }
+        const hash = saved.contentHash ?? comic.contentHash;
+        if (!hash) {
+          metadata.put(saved);
+          return;
+        }
+
+        saved = { ...saved, contentHash: hash };
+        const getPending = settings.get(this.pendingProgressKey);
+        getPending.onsuccess = () => {
+          const pending =
+            (getPending.result as ReadingProgressEntry[] | undefined) ?? [];
+          const restored = pending.find((entry) => entry.contentHash === hash);
+          if (restored) {
+            if (restored.lastRead > (readingTimestamp(saved.lastRead) ?? -1)) {
+              saved = this.applyBackupEntry(saved, restored);
+            }
+            settings.put(
+              pending.filter((entry) => entry.contentHash !== hash),
+              this.pendingProgressKey,
+            );
+          }
+          metadata.put(saved);
+        };
+      };
+
+      tx.oncomplete = () => resolve(saved);
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to initialize comic metadata"));
     });
   }
 
@@ -462,7 +542,7 @@ class ComicStorageManager {
 
   async updateLastAccessed(
     id: string,
-    data?: { currentPage?: number; totalPages?: number },
+    data?: { currentPage?: number; totalPages?: number; linkedSource?: LinkedComicSource },
   ): Promise<void> {
     const db = await this.ensureDB();
 
@@ -473,24 +553,23 @@ class ComicStorageManager {
 
       getRequest.onsuccess = () => {
         const record = getRequest.result as ComicBook | undefined;
-        if (record) {
-          record.lastRead = new Date();
-          if (data && typeof data.currentPage === "number") {
-            record.currentPage = data.currentPage;
-          }
-          if (data && typeof data.totalPages === "number") {
-            record.totalPages = data.totalPages;
-          }
-          const putRequest = store.put(record);
-          putRequest.onsuccess = () => resolve();
-          putRequest.onerror = () =>
-            reject(new Error("Failed to update metadata"));
-        } else {
-          resolve(); // If no metadata, nothing to update (it will be created on first open)
+        if (!record) return;
+        record.lastRead = new Date();
+        if (typeof data?.currentPage === "number") {
+          if (record.currentPage !== data.currentPage)
+            record.lastReadThumbnail = undefined;
+          record.currentPage = data.currentPage;
         }
+        if (typeof data?.totalPages === "number")
+          record.totalPages = data.totalPages;
+        if (data?.linkedSource) record.linkedSource = data.linkedSource;
+        store.put(record);
       };
-      getRequest.onerror = () =>
-        reject(new Error("Failed to get comic metadata"));
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          transaction.error ?? new Error("Failed to update comic progress"),
+        );
     });
   }
 
@@ -502,6 +581,156 @@ class ComicStorageManager {
     await this.updateLastAccessed(id, { currentPage, totalPages });
   }
 
+  async saveProgressThumbnail(
+    id: string,
+    pageIndex: number,
+    thumbnail: string,
+  ): Promise<void> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(this.metadataStoreName, "readwrite");
+      const store = tx.objectStore(this.metadataStoreName);
+      const read = store.get(id);
+      read.onsuccess = () => {
+        const comic = read.result as ComicBook | undefined;
+        if (comic?.currentPage === pageIndex) {
+          store.put({ ...comic, lastReadThumbnail: thumbnail });
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to save reading thumbnail"));
+    });
+  }
+
+  async exportReadingProgress(): Promise<ReadingProgressEntry[]> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction([
+        this.itemsStoreName,
+        this.metadataStoreName,
+        this.settingsStoreName,
+      ]);
+      const items = tx.objectStore(this.itemsStoreName).getAll();
+      const comics = tx.objectStore(this.metadataStoreName).getAll();
+      const pending = tx
+        .objectStore(this.settingsStoreName)
+        .get(this.pendingProgressKey);
+      tx.oncomplete = () => {
+        const hashes = new Map(
+          (items.result as FileSystemItem[]).map((item) => [
+            item.id,
+            item.contentHash,
+          ]),
+        );
+        const entries = [
+          ...((pending.result as ReadingProgressEntry[] | undefined) ?? []),
+        ];
+
+        for (const comic of comics.result as ComicBook[]) {
+          const contentHash = comic.contentHash ?? hashes.get(comic.id);
+          const lastRead = readingTimestamp(comic.lastRead);
+          if (
+            !contentHash ||
+            lastRead === null ||
+            !comic.totalPages ||
+            !Number.isInteger(comic.currentPage)
+          )
+            continue;
+          entries.push({
+            contentHash,
+            currentPage: Math.max(
+              0,
+              Math.min(comic.currentPage, comic.totalPages - 1),
+            ),
+            totalPages: comic.totalPages,
+            lastRead,
+          });
+        }
+
+        resolve([...latestProgress(entries).values()]);
+      };
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to export reading progress"));
+    });
+  }
+
+  async restoreReadingProgress(entries: ReadingProgressEntry[]): Promise<{
+    restored: number;
+    pending: number;
+    unchanged: number;
+  }> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        [this.itemsStoreName, this.metadataStoreName, this.settingsStoreName],
+        "readwrite",
+      );
+      const metadata = tx.objectStore(this.metadataStoreName);
+      const settings = tx.objectStore(this.settingsStoreName);
+      const items = tx.objectStore(this.itemsStoreName).getAll();
+      const saved = metadata.getAll();
+      const loadPending = settings.get(this.pendingProgressKey);
+      const incoming = latestProgress(entries);
+      const matched = new Set<string>();
+      const updated = new Set<string>();
+
+      loadPending.onsuccess = () => {
+        const previousPending =
+          (loadPending.result as ReadingProgressEntry[] | undefined) ?? [];
+        const pending = latestProgress([
+          ...previousPending,
+          ...incoming.values(),
+        ]);
+        const hashes = new Map(
+          (items.result as FileSystemItem[]).map((item) => [
+            item.id,
+            item.contentHash,
+          ]),
+        );
+        for (const comic of saved.result as ComicBook[]) {
+          const hash = comic.contentHash ?? hashes.get(comic.id);
+          if (!hash || !incoming.has(hash) || !comic.totalPages) continue;
+          matched.add(hash);
+          const entry = pending.get(hash)!;
+          if (entry.lastRead > (readingTimestamp(comic.lastRead) ?? -1)) {
+            metadata.put(this.applyBackupEntry(comic, entry));
+            updated.add(hash);
+          }
+        }
+
+        for (const hash of matched) pending.delete(hash);
+        settings.put([...pending.values()], this.pendingProgressKey);
+      };
+
+      tx.oncomplete = () =>
+        resolve({
+          restored: updated.size,
+          pending: incoming.size - matched.size,
+          unchanged: matched.size - updated.size,
+        });
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to restore reading progress"));
+    });
+  }
+
+  private applyBackupEntry(
+    comic: ComicBook,
+    entry: ReadingProgressEntry,
+  ): ComicBook {
+    const currentPage = Math.min(
+      entry.currentPage,
+      Math.max(0, comic.totalPages - 1),
+    );
+    return {
+      ...comic,
+      currentPage,
+      lastRead: new Date(entry.lastRead),
+      lastReadThumbnail:
+        currentPage === comic.currentPage ? comic.lastReadThumbnail : undefined,
+    };
+  }
+
   async savePageBlob(
     comicId: string,
     pageIndex: number,
@@ -511,18 +740,25 @@ class ComicStorageManager {
     const key = `${comicId}-${pageIndex}`;
 
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.pagesStoreName, "readwrite");
-      const store = transaction.objectStore(this.pagesStoreName);
-      const request = store.put({
-        key,
-        comicId,
-        pageIndex,
-        blob,
-        cachedAt: new Date(),
-      });
-
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve();
+      const tx = db.transaction(
+        [this.metadataStoreName, this.pagesStoreName],
+        "readwrite",
+      );
+      const comic = tx.objectStore(this.metadataStoreName).getKey(comicId);
+      comic.onsuccess = () => {
+        if (comic.result !== undefined) {
+          tx.objectStore(this.pagesStoreName).put({
+            key,
+            comicId,
+            pageIndex,
+            blob,
+            cachedAt: new Date(),
+          });
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Failed to cache comic page"));
     });
   }
 
@@ -563,18 +799,107 @@ class ComicStorageManager {
     return { usage: 0, quota: 0, percentage: 0 };
   }
 
+  // --- Linked folder catalog ---
+
+  async getLinkedComics(folderId: string): Promise<LinkedComic[]> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(this.linkedStoreName, "readonly");
+      const request = tx.objectStore(this.linkedStoreName).index("folderId").getAll(folderId);
+      request.onsuccess = () => resolve(request.result as LinkedComic[]);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async getRecentLinkedComics(folderId: string, limit = 12) {
+    const db = await this.ensureDB();
+    return new Promise<ReturnType<typeof linkedReadingHistory>>((resolve, reject) => {
+      const tx = db.transaction([this.linkedStoreName, this.metadataStoreName], "readonly");
+      const catalog = tx.objectStore(this.linkedStoreName);
+      const request = tx.objectStore(this.metadataStoreName).getAll();
+      let metadata: ComicBook[] = [];
+      let entries: LinkedComic[] = [];
+      request.onsuccess = () => {
+        metadata = (request.result as ComicBook[]).filter((comic) =>
+          comic.id.startsWith("local:") && readingTimestamp(comic.lastRead) !== null &&
+          (!comic.linkedSource || comic.linkedSource.folderId === folderId),
+        );
+        if (metadata.some((comic) => !comic.linkedSource)) {
+          const legacy = catalog.index("folderId").getAll(folderId);
+          legacy.onsuccess = () => { entries = legacy.result as LinkedComic[]; };
+          return;
+        }
+        const paths = new Set(metadata.flatMap((comic) => comic.linkedSource ? [comic.linkedSource.path] : []));
+        for (const path of paths) {
+          const match = catalog.get([folderId, path]);
+          match.onsuccess = () => {
+            if (match.result) entries.push(match.result as LinkedComic);
+          };
+        }
+      };
+      tx.oncomplete = () => resolve(linkedReadingHistory(folderId, entries, metadata, limit));
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to load linked reading history."));
+    });
+  }
+
+  async syncLinkedComics(
+    folderId: string,
+    files: readonly Pick<LinkedComic, "path" | "name">[],
+  ): Promise<LinkedComic[]> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(this.linkedStoreName, "readwrite");
+      const store = tx.objectStore(this.linkedStoreName);
+      const request = store.index("folderId").getAll(folderId);
+      const comics: LinkedComic[] = [];
+      request.onsuccess = () => {
+        const existing = new Map((request.result as LinkedComic[]).map((comic) => [comic.path, comic]));
+        for (const { name, path } of files) {
+          const saved = existing.get(path);
+          existing.delete(path);
+          const comic = saved ?? { folderId, path, name };
+          if (!saved) store.add(comic);
+          comics.push(comic);
+        }
+        for (const path of existing.keys()) store.delete([folderId, path]);
+      };
+      tx.oncomplete = () => resolve(comics);
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to update the linked folder catalog."));
+    });
+  }
+
+  async saveLinkedCover(previous: LinkedComic, updated: LinkedComic): Promise<LinkedComic | undefined> {
+    const db = await this.ensureDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(this.linkedStoreName, "readwrite");
+      const store = tx.objectStore(this.linkedStoreName);
+      const request = store.get([previous.folderId, previous.path]);
+      let result: LinkedComic | undefined;
+      request.onsuccess = () => {
+        const current = request.result as LinkedComic | undefined;
+        result = current;
+        if (current && current.size === previous.size && current.lastModified === previous.lastModified) {
+          store.put(updated);
+          result = updated;
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to save the linked comic cover."));
+    });
+  }
+
   // --- Settings Operations ---
 
-  async saveSetting(key: string, value: any): Promise<void> {
+  async saveSetting(key: string, value: unknown): Promise<void> {
     const db = await this.ensureDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.settingsStoreName, "readwrite");
       const store = tx.objectStore(this.settingsStoreName);
-      const request = store.put(value, key);
+      store.put(value, key);
 
-      request.onsuccess = () => resolve();
-      request.onerror = () =>
-        reject(new Error(`Failed to save setting: ${key}`));
+      tx.oncomplete = () => resolve();
+      tx.onabort = () =>
+        reject(tx.error ?? new Error(`Failed to save setting: ${key}`));
     });
   }
 

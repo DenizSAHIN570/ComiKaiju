@@ -1,108 +1,351 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { onDestroy, onMount } from 'svelte';
+	import { goto, pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { comicStorage } from '$lib/storage/comicStorage';
-	import type { ComicBook, FileSystemItem } from '../../types/comic';
-	import { setComic, setLoading, setError } from '$lib/store/session';
-	import ArchiveManager from '$lib/archive/archiveManager';
+	import { formatProgressBackup, parseProgressBackup } from '$lib/storage/progressBackup';
+	import type { ComicBook, FileSystemItem, LinkedComic } from '../../types/comic';
+	import { setComic, setLoading, setError, clearError } from '$lib/store/session';
+	import { inspectComic, openImportedComic } from '$lib/services/comicProcessor';
 	import { logger } from '$lib/services/logger';
-	import { directoryService, type DirectoryFile } from '$lib/services/directoryService';
+	import {
+		directoryService,
+		type DirectoryFile,
+		type LinkedFolder
+	} from '$lib/services/directoryService';
+	import { calculateHash } from '$lib/utils/hash';
+	import { formatBytes } from '$lib/utils/format';
 	import AppBar from '$lib/ui/AppBar.svelte';
 	import SiteFooter from '$lib/ui/SiteFooter.svelte';
 	import AddSheet from '$lib/ui/AddSheet.svelte';
 	import CoverCard from '$lib/ui/CoverCard.svelte';
 
-	let items = $state<FileSystemItem[]>([]);
+	type LibraryComic = FileSystemItem & { metadata?: ComicBook };
+	type FolderStatus = 'loading' | 'ready' | 'needsAccess' | 'error';
+	const LINKED_PAGE_SIZE = 48;
+
+	let items = $state<LibraryComic[]>([]);
 	let loading = $state(true);
-	let metadataMap = $state<Record<string, ComicBook>>({});
 	let addOpen = $state(false);
 	let sort = $state<'recent' | 'name' | 'size'>('recent');
+	const libraryFragment = $derived(page.state.libraryFragment ?? page.url.hash);
+	const location = $derived(new URLSearchParams(libraryFragment.slice(1)));
+	const search = $derived(location.get('search') ?? '');
+	const query = $derived(search.trim().toLocaleLowerCase());
+
+	let folder = $state.raw<LinkedFolder | null>(null);
+	let catalog = $state.raw<LinkedComic[]>([]);
+	const covers = new SvelteMap<string, LinkedComic>();
+	const folderFiles = new SvelteMap<string, DirectoryFile>();
+	let folderStatus = $state<FolderStatus>('loading');
+	const folderPath = $derived(location.get('folder') ?? '');
+	let folderInput = $state<HTMLInputElement>();
+	let folderScan: AbortController | null = null;
+	let selectingFolder = $state(false);
+	let indexingCovers = $state(false);
+	let coverIndexError = $state(false);
+	let visibleLinkedLimit = $state(LINKED_PAGE_SIZE);
+
+	let backupInput = $state<HTMLInputElement>();
+	let backupBusy = $state(false);
+	let backupMessage = $state('');
+
+	let supportsPersistentFolder = $state(false);
+	let supportsFolderSelection = $state(false);
 
 	const sortedItems = $derived.by(() => {
-		const arr = [...items];
-		if (sort === 'name') {
-			arr.sort((a, b) => a.name.localeCompare(b.name));
-		} else if (sort === 'size') {
-			arr.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
-		} else {
-			arr.sort((a, b) => b.updatedAt - a.updatedAt);
-		}
-		return arr;
+		const results = items.filter(
+			(item) =>
+				(item.metadata?.title ?? item.name).toLocaleLowerCase().includes(query) ||
+				item.name.toLocaleLowerCase().includes(query)
+		);
+		if (sort === 'name')
+			results.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+		if (sort === 'size') results.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+		return results;
 	});
 
-	// Local Folder State
-	let folderHandle = $state<FileSystemDirectoryHandle | null>(null);
-	let folderFiles = $state<DirectoryFile[]>([]);
-	let folderLoading = $state(false);
+	const visibleFolder = $derived.by(() => {
+		// The set is rebuilt from the active folder and search each time.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const children = new Set<string>();
+		const files: LinkedComic[] = [];
+		for (const file of catalog) {
+			if (query) {
+				if (file.path.toLocaleLowerCase().includes(query)) files.push(file);
+				continue;
+			}
+			if (!file.path.startsWith(folderPath)) continue;
+			const relativePath = file.path.slice(folderPath.length);
+			const separator = relativePath.indexOf('/');
+			if (separator === -1 || !folderPath) files.push(file);
+			if (separator !== -1) children.add(relativePath.slice(0, separator));
+		}
+		return {
+			children: [...children].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+			files
+		};
+	});
 
-	onMount(async () => {
+	const breadcrumbs = $derived(folderPath.split('/').filter(Boolean));
+
+	onMount(() => {
+		supportsPersistentFolder = directoryService.supportsPersistentFolder;
+		supportsFolderSelection = directoryService.supportsFolderSelection;
+		void loadLibrary();
+		void checkStoredFolder();
+	});
+	onDestroy(() => folderScan?.abort());
+
+	function browse(params: URLSearchParams, replace = false) {
+		const serialized = params.toString();
+		const fragment = serialized ? '#' + serialized : '';
+		if (fragment === libraryFragment) return;
+		const destination: '/library' | `/library#${string}` = serialized
+			? `/library#${serialized}`
+			: '/library';
+		const state = { ...page.state, libraryFragment: fragment };
+		if (replace) replaceState(resolve(destination), state);
+		else pushState(resolve(destination), state);
+	}
+
+	function updateBrowseParameter(name: 'folder' | 'search', value: string, replace = false) {
+		visibleLinkedLimit = LINKED_PAGE_SIZE;
+		// Edit a detached copy before updating the navigation state.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const params = new URLSearchParams(location);
+		if (value) params.set(name, value);
+		else params.delete(name);
+		browse(params, replace);
+	}
+
+	function browseFolder(path: string, replace = false) {
+		updateBrowseParameter('folder', path, replace);
+	}
+
+	function showCatalog(files: LinkedComic[]) {
+		catalog = [...files].sort((a, b) =>
+			a.path.localeCompare(b.path, undefined, { numeric: true })
+		);
+		covers.clear();
+		for (const file of files) covers.set(file.path, file);
+	}
+
+	async function indexCovers(comics: LinkedComic[], signal: AbortSignal) {
+		indexingCovers = comics.length > 0;
 		try {
-			await comicStorage.init();
-			await Promise.all([
-				loadLibrary(),
-				checkStoredFolder()
-			]);
-		} catch (e) {
-			logger.error('Library', 'Initialization failed', e);
-			setError('Failed to load library', 'error');
+			for (const comic of comics) {
+				signal.throwIfAborted();
+				const entry = folderFiles.get(comic.path);
+				if (!entry) continue;
+				let file: File;
+				try {
+					file = await entry.getFile();
+				} catch (error) {
+					logger.warn('Library', 'Failed to read a linked file', error);
+					continue;
+				}
+				signal.throwIfAborted();
+				if (comic.totalPages && comic.size === file.size && comic.lastModified === file.lastModified) continue;
+				const updated: LinkedComic = {
+					folderId: comic.folderId,
+					path: comic.path,
+					name: file.name,
+					size: file.size,
+					lastModified: file.lastModified
+				};
+				try {
+					const { thumbnail, pages } = await inspectComic(file, true, signal);
+					updated.thumbnail = thumbnail;
+					updated.totalPages = pages.length;
+				} catch (error) {
+					signal.throwIfAborted();
+					logger.warn('Library', 'Failed to index a linked comic cover', error);
+				}
+				signal.throwIfAborted();
+				const saved = await comicStorage.saveLinkedCover(comic, updated);
+				signal.throwIfAborted();
+				if (saved) covers.set(saved.path, saved);
+			}
+		} catch (error) {
+			if (!signal.aborted) {
+				coverIndexError = true;
+				logger.warn('Library', 'Could not update the cover catalog', error);
+			}
+		} finally {
+			if (!signal.aborted) indexingCovers = false;
 		}
-	});
+	}
+
+	async function showFolderFiles(folderId: string, files: DirectoryFile[], signal: AbortSignal) {
+		const comics = await comicStorage.syncLinkedComics(folderId, files);
+		signal.throwIfAborted();
+		folderFiles.clear();
+		for (const file of files) folderFiles.set(file.path, file);
+		showCatalog(comics);
+		if (folderPath && !comics.some((file) => file.path.startsWith(folderPath))) browseFolder('', true);
+		folderStatus = 'ready';
+		void indexCovers(comics, signal);
+	}
 
 	async function checkStoredFolder() {
-		folderLoading = true;
+		folderScan?.abort();
+		const scan = new AbortController();
+		folderScan = scan;
+		folderStatus = 'loading';
+		indexingCovers = false;
+		coverIndexError = false;
+		folderFiles.clear();
 		try {
-			const handle = await directoryService.getStoredFolder();
-			if (handle) {
-				folderHandle = handle;
-				folderFiles = await directoryService.listComics(handle);
+			const linked = await directoryService.getFolder();
+			scan.signal.throwIfAborted();
+			folder = linked;
+			if (!linked) {
+				showCatalog([]);
+				folderStatus = 'ready';
+				return;
 			}
-		} catch (err) {
-			logger.error('Library', 'Failed to restore folder', err);
-		} finally {
-			folderLoading = false;
+			const cached = await comicStorage.getLinkedComics(linked.id);
+			scan.signal.throwIfAborted();
+			showCatalog(cached);
+
+			if (linked.kind === 'selection') {
+				if (linked.files) await showFolderFiles(linked.id, linked.files, scan.signal);
+				else folderStatus = 'needsAccess';
+				return;
+			}
+
+			const granted = await directoryService.hasPermission(linked.handle);
+			scan.signal.throwIfAborted();
+			if (!granted) {
+				folderStatus = 'needsAccess';
+				return;
+			}
+
+			const files = await directoryService.listComics(linked.handle, scan.signal);
+			scan.signal.throwIfAborted();
+			await showFolderFiles(linked.id, files, scan.signal);
+		} catch (error) {
+			if (scan.signal.aborted) return;
+			folderStatus =
+				error instanceof DOMException && error.name === 'NotAllowedError' ? 'needsAccess' : 'error';
+			logger.warn('Library', 'Failed to list connected folder', error);
 		}
 	}
 
 	async function openFolder() {
+		if (!supportsPersistentFolder || folder?.kind === 'selection') {
+			folderInput?.click();
+			return;
+		}
+		selectingFolder = true;
 		try {
-			const handle = await directoryService.openComicsFolder();
-			if (handle) {
-				folderHandle = handle;
-				folderLoading = true;
-				folderFiles = await directoryService.listComics(handle);
-				folderLoading = false;
-			}
-		} catch {
-			setError('Failed to open folder', 'error');
+			if (await directoryService.openComicsFolder()) await onFolderLinked();
+		} catch (error) {
+			logger.warn('Library', 'Failed to open folder', error);
+			setError(
+				'Could not connect this folder. Try another folder or open a folder for this session.'
+			);
+		} finally {
+			selectingFolder = false;
 		}
 	}
 
-	async function openLocalFile(file: DirectoryFile) {
+	async function reconnectFolder() {
+		if (!folder) return;
+		if (folder.kind === 'selection') {
+			folderInput?.click();
+			return;
+		}
+		selectingFolder = true;
 		try {
-			setLoading(true, 'Opening local comic...');
-			const fileData = await file.handle.getFile();
-			
-			const archiveManager = new ArchiveManager();
-			// We don't have stored metadata for local files usually, or we could generate it temporarily
-			// For now, treat as fresh open
-			const pages = await archiveManager.openArchive(fileData);
-			
-			const comic = {
-				id: 'local-' + file.name, // Temporary ID
-				title: file.name.replace(/\.(cbz|zip|cbr|rar)$/i, ''),
-				filename: file.name,
-				pages: pages.map(p => ({ filename: p.filename, index: p.index })),
-				currentPage: 0,
-				totalPages: pages.length,
-				lastRead: new Date()
-			};
+			if (await directoryService.requestPermission(folder.handle)) await checkStoredFolder();
+			else
+				setError(
+					'Folder access is still blocked. Choose the folder again to reconnect.',
+					'warning'
+				);
+		} finally {
+			selectingFolder = false;
+		}
+	}
 
-			setComic(comic, fileData);
-			await goto(resolve('/reader'));
-		} catch (err) {
-			logger.error('Library', 'Failed to open local file', err);
-			setError('Failed to open local comic', 'error');
+	async function pickFileSelection(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		if (!input.files?.length) return;
+		try {
+			if (await directoryService.linkFileSelection(input.files)) await onFolderLinked();
+		} catch (error) {
+			logger.warn('Library', 'Failed to open selected folder', error);
+			setError('Could not open the selected folder.');
+		} finally {
+			input.value = '';
+		}
+	}
+
+	async function onFolderLinked() {
+		addOpen = false;
+		const linked = await directoryService.getFolder();
+		if (linked?.id !== folder?.id) browse(new URLSearchParams(), true);
+		await checkStoredFolder();
+	}
+
+	async function openLocalFile(comicEntry: LinkedComic) {
+		const file = folderFiles.get(comicEntry.path);
+		if (!file) {
+			if (folderStatus === 'needsAccess' || folderStatus === 'error') await reconnectFolder();
+			return;
+		}
+		folderScan?.abort();
+		indexingCovers = false;
+		clearError();
+		setLoading(true, 'Opening local comic…');
+		try {
+			const source = await file.getFile();
+			const contentHash = await calculateHash(source);
+			// Identical bytes can resume after a rename. Changed files get their own cache and progress.
+			const id = 'local:' + contentHash;
+			let comic = await comicStorage.getComicMetadata(id);
+			if (!comic?.pages?.length) {
+				const saved = covers.get(file.path);
+				const cover = saved?.size === source.size && saved.lastModified === source.lastModified
+					? saved.thumbnail
+					: undefined;
+				const { pages, thumbnail } = await inspectComic(source, !cover);
+				comic = await comicStorage.getOrCreateComicMetadata({
+					id,
+					contentHash,
+					title: stripExt(file.name),
+					filename: file.name,
+					pages,
+					currentPage: 0,
+					totalPages: pages.length,
+					coverThumbnail: cover ?? thumbnail
+				});
+			}
+			await comicStorage.updateLastAccessed(id, {
+				linkedSource: {
+					folderId: comicEntry.folderId,
+					path: comicEntry.path,
+					size: source.size,
+					lastModified: source.lastModified
+				}
+			});
+			setComic({ ...comic, filename: file.name, title: stripExt(file.name), contentHash }, source);
+			await goto(resolve('/reader'), { state: { readerLibraryFragment: libraryFragment } });
+		} catch (error) {
+			logger.error('Library', 'Failed to open linked comic', error);
+			if (error instanceof DOMException && error.name === 'NotAllowedError') {
+				folderScan?.abort();
+				indexingCovers = false;
+				folderFiles.clear();
+				folderStatus = 'needsAccess';
+				setError('Reconnect the folder to read this comic.');
+			} else {
+				setError(error instanceof Error ? error.message : 'Failed to open local comic.');
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -111,15 +354,7 @@
 	async function loadLibrary() {
 		loading = true;
 		try {
-			items = await comicStorage.getAllFiles();
-			const entries = await Promise.all(
-				items.map(async (item) => [item.id, await comicStorage.getComicMetadata(item.id)] as const)
-			);
-			const map: Record<string, ComicBook> = {};
-			for (const [id, meta] of entries) {
-				if (meta) map[id] = meta;
-			}
-			metadataMap = map;
+			items = await comicStorage.getLibraryComics();
 		} catch (error) {
 			logger.error('Library', 'Failed to load library', error);
 			setError('Failed to load library', 'error');
@@ -129,257 +364,456 @@
 	}
 
 	async function openComic(item: FileSystemItem) {
+		clearError();
+		setLoading(true, 'Opening comic…');
 		try {
-			setLoading(true, 'Opening comic...');
-			const file = await comicStorage.getFile(item.id);
-			if (!file) throw new Error('File data not found');
-
-			const archiveManager = new ArchiveManager();
-			let comic = await comicStorage.getComicMetadata(item.id);
-			
-			if (!comic || !comic.pages || comic.pages.length === 0) {
-				const pages = await archiveManager.openArchive(file);
-				comic = {
-					id: item.id,
-					title: item.name.replace(/\.(cbz|zip|cbr|rar)$/i, ''),
-					filename: item.name,
-					pages: pages.map(p => ({ filename: p.filename, index: p.index })),
-					currentPage: 0,
-					totalPages: pages.length,
-					lastRead: new Date()
-				};
-			    await comicStorage.saveComicMetadata(comic);
-			} else {
-				comic.lastRead = new Date();
-				await comicStorage.saveComicMetadata(comic);
-			}
-            
-            if (!comic) throw new Error('Failed to initialize comic metadata');
-
-			await comicStorage.updateLastAccessed(item.id, {
-				currentPage: comic.currentPage ?? 0,
-				totalPages: comic.totalPages
-			});
-
-			setComic(comic, file);
-			await goto(resolve('/reader'));
+			await openImportedComic(item);
 		} catch (error) {
 			logger.error('Library', 'Error opening comic', error);
-			setError('Failed to open comic', 'error');
+			setError(error instanceof Error ? error.message : 'Failed to open comic.');
 		} finally {
 			setLoading(false);
 		}
 	}
 
 	async function deleteItem(item: FileSystemItem) {
-		if (!confirm(`Are you sure you want to delete "${item.name}"?`)) return;
+		if (!confirm('Delete "' + item.name + '" from the library?')) return;
 		try {
 			await comicStorage.deleteComic(item.id);
 			await loadLibrary();
 		} catch (error) {
 			logger.error('Library', 'Failed to delete item', error);
-			setError('Failed to delete item', 'error');
+			setError('Failed to delete comic', 'error');
 		}
 	}
 
-	function formatSize(bytes?: number) {
-		if (bytes === undefined) return '-';
-		if (bytes === 0) return '0 B';
-		const k = 1024;
-		const sizes = ['B', 'KB', 'MB', 'GB'];
-		const i = Math.floor(Math.log(bytes) / Math.log(k));
-		return Math.round((bytes / Math.pow(k, i)) * 10) / 10 + ' ' + sizes[i];
+	async function exportProgress() {
+		backupBusy = true;
+		backupMessage = '';
+		try {
+			const entries = await comicStorage.exportReadingProgress();
+			if (entries.length === 0) {
+				backupMessage = 'Read a comic before exporting your progress.';
+				return;
+			}
+
+			const url = URL.createObjectURL(
+				new Blob([formatProgressBackup(entries)], { type: 'application/json' })
+			);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = 'comikaiju-reading-progress.json';
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+			backupMessage = 'Exported reading progress.';
+		} catch (error) {
+			logger.warn('Library', 'Failed to export progress', error);
+			backupMessage = 'Could not export reading progress.';
+		} finally {
+			backupBusy = false;
+		}
+	}
+
+	async function restoreProgress(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		backupBusy = true;
+		backupMessage = '';
+		try {
+			const entries = parseProgressBackup(await file.text());
+			const { restored, pending, unchanged } = await comicStorage.restoreReadingProgress(entries);
+			const details: string[] = [];
+			if (restored) details.push(restored + ' updated');
+			if (pending) details.push(pending + ' ready to restore when the matching comics are opened');
+			if (unchanged) details.push(unchanged + ' already up to date');
+			backupMessage = details.length
+				? details.join(', ') + '.'
+				: 'This backup has no reading progress.';
+			await loadLibrary();
+		} catch (error) {
+			logger.warn('Library', 'Failed to restore progress', error);
+			backupMessage = 'Could not restore this file. Choose a ComiKaiju reading progress backup.';
+		} finally {
+			input.value = '';
+			backupBusy = false;
+		}
 	}
 
 	function stripExt(name: string) {
 		return name.replace(/\.(cbz|zip|cbr|rar)$/i, '');
 	}
 
-	function itemMeta(item: FileSystemItem) {
-		const meta = metadataMap[item.id];
-		const size = formatSize(item.size);
-		return meta?.totalPages ? `${meta.totalPages}p · ${size}` : size;
+	function itemMeta(item: LibraryComic) {
+		const size = item.size === undefined ? 'Unknown size' : formatBytes(item.size);
+		return item.metadata?.totalPages ? item.metadata.totalPages + 'p · ' + size : size;
 	}
 
-	function itemProgress(item: FileSystemItem) {
-		const meta = metadataMap[item.id];
-		if (!meta?.totalPages) return 0;
-		const current = meta.currentPage ?? 0;
-		return Math.min(1, (current + 1) / meta.totalPages);
+	function itemProgress(item: LibraryComic) {
+		const meta = item.metadata;
+		if (!meta?.totalPages || !meta.lastRead) return 0;
+		return Math.min(1, ((meta.currentPage ?? 0) + 1) / meta.totalPages);
 	}
 </script>
 
 <svelte:head>
 	<title>Library - ComiKaiju</title>
-	<meta name="description" content="Browse your imported comic book library. All comics are stored locally on your device." />
+	<meta
+		name="description"
+		content="Browse comics stored in your browser and in connected folders."
+	/>
 </svelte:head>
 
 <AppBar active="library" onadd={() => (addOpen = true)} />
 
 <div class="lib-sub">
-    <span>{items.length} comics</span>
-    <label class="sort">
-        sorted by
-        <select bind:value={sort}>
-            <option value="recent">recent</option>
-            <option value="name">name</option>
-            <option value="size">size</option>
-        </select>
-    </label>
+	<label class="search">
+		<span>Search library</span>
+		<input
+			type="search"
+			value={search}
+			oninput={(event) => updateBrowseParameter('search', event.currentTarget.value, true)}
+			placeholder="Comic or folder name"
+		/>
+	</label>
+	<label class="sort">
+		Sort imported
+		<select bind:value={sort}>
+			<option value="recent">Recent</option>
+			<option value="name">Name</option>
+			<option value="size">Size</option>
+		</select>
+	</label>
 </div>
 
-{#if folderHandle}
-    <div class="section-head">
-        <h2>Local · {folderHandle.name}</h2>
-        <button type="button" class="folder-btn" onclick={openFolder}>Change folder</button>
-    </div>
-    {#if folderLoading}
-        <div class="state-msg">Scanning folder…</div>
-    {:else if folderFiles.length === 0}
-        <div class="state-msg">No comic files found in this folder.</div>
-    {:else}
-        <div class="libgrid">
-            {#each folderFiles as file (file.name)}
-                <CoverCard
-                    title={stripExt(file.name)}
-                    meta="Local file"
-                    onopen={() => openLocalFile(file)}
-                />
-            {/each}
-        </div>
-    {/if}
-{:else}
-    <div class="section-head">
-        <h2>Local folder</h2>
-        <button type="button" class="folder-btn" onclick={openFolder}>Open folder</button>
-    </div>
+{#if supportsPersistentFolder || supportsFolderSelection || folder}
+	<section aria-labelledby="folder-heading">
+		<div class="section-head">
+			<h2 id="folder-heading">{folder?.name ?? 'Linked folder'}</h2>
+			<div class="actions">
+				{#if catalog.length}
+					<span class="comic-count">{catalog.length} {catalog.length === 1 ? 'comic' : 'comics'}</span>
+				{/if}
+				{#if folderStatus === 'needsAccess' && folder}
+					<button
+						type="button"
+						class="folder-btn"
+						onclick={reconnectFolder}
+						disabled={selectingFolder}>Reconnect folder</button
+					>
+				{/if}
+				{#if supportsPersistentFolder || supportsFolderSelection}
+					<button type="button" class="folder-btn" onclick={openFolder} disabled={selectingFolder}>
+						{folder ? 'Change folder' : 'Connect folder'}
+					</button>
+				{/if}
+				{#if supportsPersistentFolder && supportsFolderSelection && folder?.kind !== 'selection'}
+					<button type="button" class="folder-btn" onclick={() => folderInput?.click()}
+						>Select for this session</button
+					>
+				{/if}
+				{#if folder?.kind === 'persistent' && folderStatus === 'ready'}
+					<button type="button" class="folder-btn" onclick={checkStoredFolder} disabled={indexingCovers}>
+						Rescan folder
+					</button>
+				{/if}
+			</div>
+		</div>
+		{#if folderStatus === 'loading'}
+			<p class="state-msg">Scanning folder…</p>
+		{:else if folderStatus === 'needsAccess' && folder}
+			<p class="state-msg">
+				{folder.kind === 'selection'
+					? 'Select the folder again to reopen its files.'
+					: 'Reconnect the folder to open its comics.'}
+			</p>
+		{:else if folderStatus === 'error'}
+			<p class="state-msg">Couldn't list the connected folder. Choose the folder again.</p>
+		{:else if !folder}
+			<p class="state-msg">Browse comics in an existing folder and its subfolders.</p>
+		{:else if catalog.length === 0}
+			<p class="state-msg">No comics found in this folder or its subfolders.</p>
+		{/if}
+		{#if indexingCovers}
+			<p class="state-msg" role="status">Indexing comic covers…</p>
+		{:else if coverIndexError}
+			<p class="state-msg" role="status">Some covers could not be saved.</p>
+		{/if}
+		{#if folder && catalog.length > 0}
+			{#if !query && breadcrumbs.length > 0}
+				<nav class="breadcrumbs" aria-label="Folder path">
+					<button type="button" class="folder-btn" onclick={() => browseFolder('')}
+						>{folder.name}</button
+					>
+					{#each breadcrumbs as part, index (index)}
+						<span aria-hidden="true">/</span>
+						{#if index === breadcrumbs.length - 1}
+							<span aria-current="page">{part}</span>
+						{:else}
+							<button
+								type="button"
+								class="folder-btn"
+								onclick={() => browseFolder(breadcrumbs.slice(0, index + 1).join('/') + '/')}
+								>{part}</button
+							>
+						{/if}
+					{/each}
+				</nav>
+			{/if}
+			{#if visibleFolder.children.length > 0}
+				<ul class="subfolders" aria-label="Subfolders">
+					{#each visibleFolder.children as child (child)}
+						<li>
+							<button
+								type="button"
+								class="folder-btn subfolder"
+								onclick={() => browseFolder(folderPath + child + '/')}>{child}</button
+							>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if visibleFolder.files.length > 0}
+				<div class="libgrid">
+					{#each visibleFolder.files.slice(0, visibleLinkedLimit) as file (file.path)}
+						{@const details = covers.get(file.path) ?? file}
+						<CoverCard
+							title={stripExt(file.name)}
+							thumbnail={details.thumbnail}
+							meta={(query || !folderPath) && file.path.includes('/')
+								? file.path.slice(0, file.path.lastIndexOf('/'))
+								: details.totalPages ? `${details.totalPages}p · Linked file` : 'Linked file'}
+							onopen={() => openLocalFile(file)}
+						/>
+					{/each}
+				</div>
+				{#if visibleFolder.files.length > visibleLinkedLimit}
+					<div class="state-msg">
+						<button type="button" class="folder-btn" onclick={() => (visibleLinkedLimit += LINKED_PAGE_SIZE)}>
+							Show more comics
+						</button>
+					</div>
+				{/if}
+			{:else if query}
+				<p class="state-msg">No matching comics in the linked folder.</p>
+			{/if}
+		{/if}
+		<input
+			bind:this={folderInput}
+			type="file"
+			webkitdirectory
+			multiple
+			hidden
+			onchange={pickFileSelection}
+		/>
+	</section>
 {/if}
 
-<div class="section-head">
-    <h2>Imported</h2>
-</div>
+<section aria-labelledby="imported-heading">
+	<div class="section-head">
+		<h2 id="imported-heading">Imported</h2>
+		<span class="comic-count">{items.length} {items.length === 1 ? 'comic' : 'comics'}</span>
+	</div>
 
-{#if loading}
-    <div class="state-msg">Loading…</div>
-{:else if items.length === 0}
-    <div class="state-msg empty">
-        <p>No comics yet.</p>
-        <a href={resolve('/')}>Go upload some</a>
-    </div>
-{:else}
-    <div class="libgrid">
-        {#each sortedItems as item, i (item.id)}
-            <CoverCard
-                title={stripExt(item.name)}
-                thumbnail={item.thumbnail}
-                index={i + 1}
-                meta={itemMeta(item)}
-                progress={itemProgress(item)}
-                onopen={() => openComic(item)}
-                ondelete={() => deleteItem(item)}
-            />
-        {/each}
-    </div>
-{/if}
+	{#if loading}
+		<p class="state-msg">Loading…</p>
+	{:else if items.length === 0}
+		<div class="state-msg empty">
+			<p>No imported comics yet.</p>
+			<button type="button" class="folder-btn" onclick={() => (addOpen = true)}>Add comics</button>
+		</div>
+	{:else if sortedItems.length === 0}
+		<p class="state-msg">No matching imported comics.</p>
+	{:else}
+		<div class="libgrid">
+			{#each sortedItems as item, i (item.id)}
+				<CoverCard
+					title={item.metadata?.title ?? stripExt(item.name)}
+					thumbnail={item.thumbnail}
+					index={i + 1}
+					meta={itemMeta(item)}
+					progress={itemProgress(item)}
+					onopen={() => openComic(item)}
+					ondelete={() => deleteItem(item)}
+				/>
+			{/each}
+		</div>
+	{/if}
+</section>
+
+<details class="progress-backup">
+	<summary>Reading progress backup</summary>
+	<p>
+		Export your place in each comic. Restore a backup to resume when you reopen the same archives.
+	</p>
+	<div class="actions">
+		<button type="button" class="folder-btn" onclick={exportProgress} disabled={backupBusy}
+			>Export progress</button
+		>
+		<button
+			type="button"
+			class="folder-btn"
+			onclick={() => backupInput?.click()}
+			disabled={backupBusy}>Restore progress</button
+		>
+	</div>
+	<input
+		bind:this={backupInput}
+		type="file"
+		accept=".json,application/json"
+		hidden
+		onchange={restoreProgress}
+	/>
+	{#if backupMessage}<p role="status">{backupMessage}</p>{/if}
+</details>
 
 <SiteFooter />
 
-<AddSheet open={addOpen} onclose={() => (addOpen = false)} oncomplete={loadLibrary} />
+<AddSheet
+	open={addOpen}
+	onclose={() => (addOpen = false)}
+	oncomplete={loadLibrary}
+	onfolderlinked={onFolderLinked}
+/>
 
 <style>
-    .lib-sub {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        margin: 0 30px;
-        padding: 16px 0 0;
-        font-family: var(--font-base);
-        font-size: 0.72rem;
-        color: var(--color-text-muted);
-        letter-spacing: 0.04em;
-    }
+	.lib-sub,
+	.section-head,
+	.actions,
+	.breadcrumbs {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
 
-    .sort {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
+	.lib-sub,
+	.section-head {
+		justify-content: space-between;
+		margin-inline: clamp(16px, 4vw, 30px);
+		font-family: var(--font-base);
+	}
 
-    .sort select {
-        background: transparent;
-        color: var(--color-text-main);
-        border: 1px solid var(--color-border);
-        border-radius: 3px;
-        font-family: var(--font-base);
-        font-size: 0.72rem;
-        padding: 3px 6px;
-        cursor: pointer;
-    }
+	.lib-sub {
+		padding-top: 16px;
+		font-size: 0.8rem;
+		color: var(--color-text-secondary);
+	}
 
-    .section-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        margin: 22px 30px 0;
-    }
+	.search,
+	.sort {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
 
-    .section-head h2 {
-        font-family: var(--font-base);
-        font-size: 0.95rem;
-        font-weight: 700;
-        margin: 0;
-        color: var(--color-text-main);
-    }
+	.search input,
+	.sort select {
+		background: var(--color-bg-main);
+		color: var(--color-text-main);
+		border: 1px solid var(--color-border);
+		border-radius: 3px;
+		font: inherit;
+		min-height: 36px;
+		padding: 4px 8px;
+	}
 
-    .folder-btn {
-        background: transparent;
-        border: 1px solid var(--color-border);
-        border-radius: 3px;
-        color: var(--color-text-secondary);
-        font-family: var(--font-base);
-        font-size: 0.72rem;
-        padding: 6px 10px;
-        cursor: pointer;
-        transition: border-color 0.15s, color 0.15s;
-    }
+	.section-head {
+		margin-top: 22px;
+	}
 
-    .folder-btn:hover {
-        border-color: var(--color-primary);
-        color: var(--color-primary);
-    }
+	.section-head h2 {
+		font-size: 0.95rem;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
 
-    .libgrid {
-        padding: 20px 30px 30px;
-        display: grid;
-        grid-template-columns: repeat(6, 1fr);
-        gap: 24px 22px;
-    }
+	.comic-count {
+		color: var(--color-text-secondary);
+		font-size: 0.8rem;
+	}
 
-    .state-msg {
-        margin: 20px 30px 30px;
-        color: var(--color-text-secondary);
-        font-family: var(--font-base);
-    }
+	.folder-btn {
+		background: transparent;
+		border: 1px solid var(--color-border);
+		border-radius: 3px;
+		color: var(--color-text-main);
+		font: inherit;
+		font-size: 0.8rem;
+		min-height: 38px;
+		padding: 6px 10px;
+		cursor: pointer;
+	}
 
-    .state-msg.empty {
-        text-align: center;
-        padding: 3rem 0;
-    }
+	.folder-btn:hover {
+		border-color: var(--color-primary);
+	}
 
-    .state-msg.empty a {
-        color: var(--color-primary);
-        text-decoration: underline;
-    }
+	.folder-btn:disabled {
+		opacity: 0.6;
+		cursor: wait;
+	}
 
-    @media (max-width: 1100px) {
-        .libgrid {
-            grid-template-columns: repeat(4, 1fr);
-        }
-    }
+	.breadcrumbs,
+	.subfolders,
+	.progress-backup {
+		margin: 12px clamp(16px, 4vw, 30px);
+		overflow-wrap: anywhere;
+	}
 
-    @media (max-width: 700px) {
-        .libgrid {
-            grid-template-columns: repeat(2, 1fr);
-        }
-    }
+	.subfolders {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+		list-style: none;
+		padding: 0;
+	}
+
+	.subfolder {
+		background: var(--color-bg-surface);
+	}
+
+	.libgrid {
+		padding: 20px clamp(16px, 4vw, 30px) 30px;
+		display: grid;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+		gap: 24px 22px;
+	}
+
+	.state-msg {
+		margin: 20px clamp(16px, 4vw, 30px) 30px;
+		color: var(--color-text-secondary);
+		font-family: var(--font-base);
+	}
+
+	.state-msg.empty {
+		text-align: center;
+		padding: 2rem 0;
+	}
+
+	.progress-backup {
+		padding: 12px 0 18px;
+		color: var(--color-text-secondary);
+		border-top: 1px solid var(--color-border);
+		font-size: 0.88rem;
+	}
+
+	.progress-backup summary {
+		color: var(--color-text-main);
+		cursor: pointer;
+		font-weight: 600;
+	}
+
+	@media (max-width: 1100px) {
+		.libgrid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+
+	@media (max-width: 700px) {
+		.libgrid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
 </style>

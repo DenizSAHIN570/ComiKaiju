@@ -6,26 +6,37 @@
 	import type { ComicBook } from '../../types/comic.js';
 	import { FilterEngine } from '$lib/services/filterEngine.js';
 	import { logger } from '$lib/services/logger';
+	import { shouldIgnoreReaderShortcut } from '$lib/reader/readerKeyboard';
+	import { getPageRange, getPageTurn, type PageLayout } from '$lib/reader/pageLayout';
 
 	const filterEngine = new FilterEngine();
 
 	const MAX_ZOOM = 5;
-	const MIN_ZOOM = 0.1;
+	const MIN_ZOOM = 0.01;
+	const SPREAD_GUTTER = 8;
 
 	export let comic: ComicBook;
 	export let onExtractPage: (index: number) => Promise<Blob>;
 	export let isUiVisible: boolean;
 	export let onShowUi: (autoHide: boolean) => void;
-	export let onHideUi: () => void;
+	export let onHideUi: (force?: boolean) => void;
 
 	let canvas: HTMLCanvasElement;
 	let ctx: CanvasRenderingContext2D | null = null;
 
-	let currentImage: HTMLImageElement | null = null;
-	let currentImageUrl: string | null = null;
+	let images: HTMLImageElement[] = [];
+	let contentWidth = 0;
+	let contentHeight = 0;
+	let gutter = 0;
+	let renderedLayout: PageLayout | undefined;
+	let mounted = false;
+	let pageRequest = 0;
+	// Request-owned object URLs, released when decoded or superseded.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const pendingImageUrls = new Set<string>();
 
 	let isImageLoading = false;
-	let isUiPinned = false;
+	let failedPages: number[] = [];
 
 	let zoomLevel = 1;
 	let panX = 0;
@@ -44,19 +55,21 @@
 	let pinchStartDistance = 0;
 	let pinchStartZoom = 1;
 
-	let hasAppliedInitialView = false;
+	let fitApplied = false;
 	let prevFitMode = get(viewSettings).fitMode;
 
 	// Active numeric filter config (null = no filter)
 	export let customFilterConfig: FilterConfig | null = null;
 
-	// Pre-filtered copy of the current page at native resolution. Rebuilt only
-	// when the page or the filter changes, then drawn (scaled/panned) each frame —
-	// so panning/zooming never re-runs the per-pixel filter.
-	let renderSource: HTMLImageElement | HTMLCanvasElement | null = null;
+	// Per-page sources avoid allocating a full-resolution canvas for the whole spread.
+	let renderSources: (HTMLImageElement | HTMLCanvasElement)[] = [];
+	let firstPage: number;
+	let lastPage: number;
 
-	$: if (comic && $currentPageIndex !== undefined) {
-		loadCurrentPage();
+	$: pageLayout = $viewSettings.pageLayout;
+	$: ({ first: firstPage, last: lastPage } = getPageRange($currentPageIndex, comic.totalPages, pageLayout));
+	$: if (mounted && comic) {
+		void loadCurrentPages(firstPage, lastPage, pageLayout);
 	}
 
 	// Rebuild the filtered source and redraw when the active filter changes.
@@ -64,6 +77,7 @@
 		prepareRenderSource();
 		drawCurrentImage();
 	}
+	$: drawCurrentImage($viewSettings.readingDirection === 'rtl');
 
 	$: {
 		const sv = $viewSettings.zoomLevel;
@@ -72,7 +86,7 @@
 		}
 	}
 
-	$: if ($viewSettings.fitMode !== prevFitMode && hasAppliedInitialView) {
+	$: if ($viewSettings.fitMode !== prevFitMode) {
 		// Tracks the last-seen fit mode across reactive runs; the write is read on
 		// the next run, which the linter's single-pass flow analysis can't see.
 		// eslint-disable-next-line no-useless-assignment
@@ -82,7 +96,7 @@
 
 	onMount(() => {
 		ctx = canvas.getContext('2d');
-		loadCurrentPage();
+		mounted = true;
 
 		window.addEventListener('keydown', handleKeydown);
 		canvas.addEventListener('pointerdown', handlePointerDown);
@@ -95,6 +109,7 @@
 	});
 
 	onDestroy(() => {
+		pageRequest++;
 		window.removeEventListener('keydown', handleKeydown);
 		canvas?.removeEventListener('pointerdown', handlePointerDown);
 		canvas?.removeEventListener('pointermove', handlePointerMove);
@@ -103,59 +118,75 @@
 		canvas?.removeEventListener('wheel', handleWheel);
 
 		activePointers.clear();
-
-		if (currentImageUrl) {
-			URL.revokeObjectURL(currentImageUrl);
-			currentImageUrl = null;
-		}
+		releaseImageUrls();
 	});
 
-	async function loadCurrentPage() {
-		if (!comic || $currentPageIndex < 0 || $currentPageIndex >= comic.totalPages) return;
+	function releaseImageUrls() {
+		for (const url of pendingImageUrls) URL.revokeObjectURL(url);
+		pendingImageUrls.clear();
+	}
 
-		isImageLoading = true;
+	async function decodePage(index: number, request: number) {
+		const blob = await onExtractPage(index);
+		if (request !== pageRequest) throw new Error('Page request superseded');
+		const img = new Image();
+		const url = URL.createObjectURL(blob);
+		pendingImageUrls.add(url);
 		try {
-			if (currentImageUrl) {
-				URL.revokeObjectURL(currentImageUrl);
-				currentImageUrl = null;
-			}
-
-			const blob = await onExtractPage($currentPageIndex);
-			currentImageUrl = URL.createObjectURL(blob);
-
-			const img = new Image();
-			img.onload = () => {
-				currentImage = img;
-				prepareRenderSource();
-				if (!hasAppliedInitialView) {
-					applyViewMode();
-					hasAppliedInitialView = true;
-				} else {
-					clampPan();
-					drawCurrentImage();
-				}
-				isImageLoading = false;
-			};
-			img.onerror = () => {
-				logger.error('CanvasViewer', 'Failed to load image');
-				isImageLoading = false;
-			};
-			img.src = currentImageUrl;
-		} catch (error) {
-			logger.error('CanvasViewer', 'Failed to extract page', error);
-			isImageLoading = false;
+			img.src = url;
+			await img.decode();
+			return img;
+		} finally {
+			if (pendingImageUrls.delete(url)) URL.revokeObjectURL(url);
 		}
 	}
 
+	async function loadCurrentPages(first: number, last: number, layout: PageLayout) {
+		if (first < 0 || last < first || last >= comic.totalPages) return;
+
+		const request = ++pageRequest;
+		releaseImageUrls();
+		isImageLoading = true;
+		failedPages = [];
+		const indexes = first === last ? [first] : [first, last];
+		const results = await Promise.allSettled(indexes.map((index) => decodePage(index, request)));
+		if (request !== pageRequest) return;
+
+		const nextImages: HTMLImageElement[] = [];
+		const failures: number[] = [];
+		results.forEach((result, i) => {
+			if (result.status === 'fulfilled') {
+				nextImages.push(result.value);
+			} else {
+				failures.push(indexes[i]);
+				logger.error('CanvasViewer', 'Failed to open page', result.reason);
+			}
+		});
+		const shouldFit = fitApplied || images.length === 0 || renderedLayout !== layout;
+		images = nextImages;
+		renderedLayout = layout;
+		contentWidth = images.reduce((sum, image) => sum + image.naturalWidth, 0);
+		contentHeight = images.reduce((height, image) => Math.max(height, image.naturalHeight), 0);
+		gutter = images.length > 1 ? SPREAD_GUTTER : 0;
+		prepareRenderSource();
+		if (shouldFit && images.length > 0) applyViewMode();
+		else drawCurrentImage();
+		failedPages = failures;
+		isImageLoading = false;
+	}
+
 	function handleKeydown(event: KeyboardEvent) {
+		if (shouldIgnoreReaderShortcut(event)) return;
 		const rtl = $viewSettings.readingDirection === 'rtl';
 		switch (event.key) {
 			case 'ArrowLeft':
+				event.preventDefault();
 				if (rtl) goToNextPage();
 				else goToPreviousPage();
 				onHideUi();
 				break;
 			case 'PageUp':
+				event.preventDefault();
 				goToPreviousPage();
 				onHideUi();
 				break;
@@ -172,9 +203,11 @@
 				onHideUi();
 				break;
 			case 'Home':
+				event.preventDefault();
 				goToPage(0);
 				break;
 			case 'End':
+				event.preventDefault();
 				goToPage(comic.totalPages - 1);
 				break;
 			case '=':
@@ -289,8 +322,6 @@
 		const leftZone = rect.width / 3;
 		const rightZone = rect.width * (2 / 3);
 
-		onShowUi(true);
-
 		const rtl = $viewSettings.readingDirection === 'rtl';
 
 		if (relativeX < leftZone) {
@@ -307,31 +338,32 @@
 			return;
 		}
 
-		isUiPinned = !isUiPinned;
-		if (isUiPinned) {
-			onShowUi(false);
-		} else {
-			onHideUi();
-		}
+		toggleUi();
+	}
+
+	function toggleUi() {
+		if (isUiVisible) onHideUi(true);
+		else onShowUi(false);
 	}
 
 	function handleContentKey(event: KeyboardEvent) {
+		if (shouldIgnoreReaderShortcut(event)) return;
 		if (event.key !== 'Enter' && event.key !== ' ') return;
 		event.preventDefault();
-		// cast is safe: only clientX, clientY, currentTarget are used, which exist on both types
-		handleTap(event as unknown as MouseEvent);
+		if (!event.repeat) toggleUi();
 	}
 
 	function goToPreviousPage() {
-		if ($currentPageIndex > 0) {
-			currentPageIndex.set($currentPageIndex - 1);
-		}
+		turnPage(-1);
 	}
 
 	function goToNextPage() {
-		if ($currentPageIndex < comic.totalPages - 1) {
-			currentPageIndex.set($currentPageIndex + 1);
-		}
+		turnPage(1);
+	}
+
+	function turnPage(direction: -1 | 1) {
+		const next = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, direction);
+		if (next !== null) goToPage(next);
 	}
 
 	function goToPage(index: number) {
@@ -341,7 +373,7 @@
 	}
 
 	export function triggerFitApply() {
-		if (hasAppliedInitialView) applyViewMode();
+		applyViewMode();
 	}
 
 	function syncZoomToStore() {
@@ -349,6 +381,7 @@
 	}
 
 	function resetZoom() {
+		fitApplied = false;
 		zoomLevel = 1;
 		panX = 0;
 		panY = 0;
@@ -362,10 +395,10 @@
 	}
 
 	function applyViewMode() {
-		if (!currentImage || !canvas) return;
+		if (!images.length || !canvas) return;
 		const rect = canvas.getBoundingClientRect();
-		const widthScale = rect.width / currentImage.width;
-		const heightScale = rect.height / currentImage.height;
+		const widthScale = (rect.width - gutter) / contentWidth;
+		const heightScale = rect.height / contentHeight;
 
 		switch ($viewSettings.fitMode) {
 			case 'fit-width':
@@ -379,6 +412,7 @@
 		}
 
 		zoomLevel = clampZoom(zoomLevel);
+		fitApplied = true;
 		panX = 0;
 		panY = 0;
 		clampPan();
@@ -387,7 +421,7 @@
 	}
 
 	function updateZoom(targetZoom: number, focusClientX: number, focusClientY: number) {
-		if (!currentImage || !canvas) return;
+		if (!images.length || !canvas) return;
 
 		const rect = canvas.getBoundingClientRect();
 		const prevZoom = zoomLevel;
@@ -398,16 +432,17 @@
 		const focusX = focusClientX - rect.left;
 		const focusY = focusClientY - rect.top;
 
-		const prevDrawWidth = currentImage.width * prevZoom;
-		const prevDrawHeight = currentImage.height * prevZoom;
+		const prevDrawWidth = contentWidth * prevZoom + gutter;
+		const prevDrawHeight = contentHeight * prevZoom;
 
 		const relX = prevDrawWidth ? (focusX - panX) / prevDrawWidth : 0.5;
 		const relY = prevDrawHeight ? (focusY - panY) / prevDrawHeight : 0.5;
 
 		zoomLevel = newZoom;
+		fitApplied = false;
 
-		const newDrawWidth = currentImage.width * zoomLevel;
-		const newDrawHeight = currentImage.height * zoomLevel;
+		const newDrawWidth = contentWidth * zoomLevel + gutter;
+		const newDrawHeight = contentHeight * zoomLevel;
 
 		panX = focusX - relX * newDrawWidth;
 		panY = focusY - relY * newDrawHeight;
@@ -449,11 +484,11 @@
 	}
 
 	function clampPan() {
-		if (!currentImage || !canvas) return;
+		if (!images.length || !canvas) return;
 
 		const rect = canvas.getBoundingClientRect();
-		const drawWidth = currentImage.width * zoomLevel;
-		const drawHeight = currentImage.height * zoomLevel;
+		const drawWidth = contentWidth * zoomLevel + gutter;
+		const drawHeight = contentHeight * zoomLevel;
 
 		if (drawWidth <= rect.width) {
 			panX = (rect.width - drawWidth) / 2;
@@ -470,59 +505,66 @@
 		}
 	}
 
-	// Build the (optionally filtered) source drawn each frame. Runs once per page
-	// load and once per filter change — never during pan/zoom.
 	function prepareRenderSource() {
-	  if (!currentImage) {
-	    renderSource = null;
-	    return;
-	  }
-	  if (!customFilterConfig) {
-	    renderSource = currentImage;
-	    return;
-	  }
-
-	  const off = document.createElement('canvas');
-	  off.width = currentImage.width;
-	  off.height = currentImage.height;
-	  const octx = off.getContext('2d', { willReadFrequently: true });
-	  if (!octx) {
-	    renderSource = currentImage;
-	    return;
-	  }
-	  octx.drawImage(currentImage, 0, 0);
-	  filterEngine.applyFilter(octx, customFilterConfig);
-	  renderSource = off;
+		const config = customFilterConfig;
+		renderSources = !config ? images : images.map((image) => {
+			const source = document.createElement('canvas');
+			source.width = image.naturalWidth;
+			source.height = image.naturalHeight;
+			const context = source.getContext('2d', { willReadFrequently: true });
+			if (!context) return image;
+			try {
+				context.drawImage(image, 0, 0);
+				filterEngine.applyFilter(context, config);
+				return source;
+			} catch (error) {
+				logger.warn('CanvasViewer', 'Failed to filter page', error);
+				return image;
+			}
+		});
 	}
 
-	function drawCurrentImage() {
-	  if (!ctx || !currentImage || !canvas) return;
+	function handleResize() {
+		if (fitApplied) applyViewMode();
+		else drawCurrentImage();
+	}
 
-	  const source = renderSource ?? currentImage;
-	  const rect = canvas.getBoundingClientRect();
-	  const dpr = window.devicePixelRatio || 1;
-	  const displayWidth = rect.width;
-	  const displayHeight = rect.height;
+	function drawCurrentImage(rtl = $viewSettings.readingDirection === 'rtl') {
+		if (!ctx || !canvas) return;
 
-	  clampPan();
+		const rect = canvas.getBoundingClientRect();
+		const dpr = window.devicePixelRatio || 1;
+		const displayWidth = rect.width;
+		const displayHeight = rect.height;
 
-	  const width = Math.round(displayWidth * dpr);
-	  const height = Math.round(displayHeight * dpr);
+		clampPan();
 
-	  if (canvas.width !== width || canvas.height !== height) {
-	    canvas.width = width;
-	    canvas.height = height;
-	  }
+		const width = Math.round(displayWidth * dpr);
+		const height = Math.round(displayHeight * dpr);
 
-	  ctx.save();
-	  ctx.scale(dpr, dpr);
-	  ctx.clearRect(0, 0, displayWidth, displayHeight);
-	  ctx.drawImage(source, panX, panY, currentImage.width * zoomLevel, currentImage.height * zoomLevel);
-	  ctx.restore();
+		if (canvas.width !== width || canvas.height !== height) {
+			canvas.width = width;
+			canvas.height = height;
+		}
+
+		ctx.save();
+		ctx.scale(dpr, dpr);
+		ctx.clearRect(0, 0, displayWidth, displayHeight);
+		let x = panX;
+		for (let slot = 0; slot < images.length; slot++) {
+			const index = rtl ? images.length - 1 - slot : slot;
+			const image = images[index];
+			const width = image.naturalWidth * zoomLevel;
+			const height = image.naturalHeight * zoomLevel;
+			const y = panY + (contentHeight * zoomLevel - height) / 2;
+			ctx.drawImage(renderSources[index], x, y, width, height);
+			x += width + gutter;
+		}
+		ctx.restore();
 	}
 </script>
 
-<svelte:window on:resize={drawCurrentImage} />
+<svelte:window on:resize={handleResize} />
 
 <div class="viewer">
 	<div
@@ -530,7 +572,7 @@
 		class:dragging={isDragging}
 		role="button"
 		tabindex="0"
-		aria-pressed={isUiPinned}
+		aria-pressed={isUiVisible}
 		aria-label="Comic page viewer. Tap or click left to go back, right to advance, center to toggle controls."
 		on:click={handleTap}
 		on:keydown={handleContentKey}
@@ -540,11 +582,11 @@
 		{#if isImageLoading}
 			<div class="loading-overlay">
 				<div class="loading-spinner"></div>
-				<p>Loading page...</p>
+				<p>{firstPage === lastPage ? 'Loading page…' : 'Loading pages…'}</p>
 			</div>
 		{/if}
 
-		<div class="help-overlay" class:hidden={!isUiVisible && !isUiPinned}>
+		<div class="help-overlay" class:hidden={!isUiVisible}>
 			<small>
 				<strong>Navigation:</strong> tap left/right or use arrow keys •
 				<strong>Zoom:</strong> pinch or scroll •
@@ -552,6 +594,13 @@
 			</small>
 		</div>
 	</div>
+
+	{#if failedPages.length}
+		<div class="page-error">
+			<p role="alert">Couldn’t open {failedPages.length === 1 ? 'page' : 'pages'} {failedPages.map((index) => index + 1).join(', ')}.</p>
+			<button type="button" on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}>Retry</button>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -562,8 +611,8 @@
 
 	.viewer {
 		position: relative;
-		height: 100vh;
-		width: 100vw;
+		height: 100%;
+		width: 100%;
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		overflow: hidden;
@@ -597,7 +646,8 @@
 		filter: blur(2px);
 	}
 
-	.canvas-layer .loading-overlay {
+	.canvas-layer .loading-overlay,
+	.page-error {
 		position: absolute;
 		top: 50%;
 		left: 50%;
@@ -608,6 +658,17 @@
 		text-align: center;
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 8%, transparent);
 		box-shadow: 0 10px 30px color-mix(in srgb, var(--color-bg-main) 40%, transparent);
+	}
+
+	.page-error button {
+		min-height: 2.75rem;
+		margin-top: 0.75rem;
+		padding: 0.4rem 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.4rem;
+		background: var(--color-bg-main);
+		color: inherit;
+		cursor: pointer;
 	}
 
 	.loading-spinner {

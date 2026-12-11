@@ -2,6 +2,7 @@ import { writable, get } from "svelte/store";
 import { browser } from "$app/environment";
 import { comicStorage } from "$lib/storage/comicStorage";
 import { viewSettings } from "$lib/store/session";
+import type { PageLayout } from "./pageLayout";
 
 export type ReadingMode = "horizontal" | "vertical";
 export type ReadingDirection = "ltr" | "rtl";
@@ -12,6 +13,7 @@ export interface ReaderDefaults {
   readingMode: ReadingMode;
   readingDirection: ReadingDirection;
   fitMode: FitMode;
+  pageLayout: PageLayout;
 }
 
 const KEY = "readerDefaults";
@@ -20,6 +22,7 @@ const DEFAULTS: ReaderDefaults = {
   readingMode: "horizontal",
   readingDirection: "ltr",
   fitMode: "fit-width",
+  pageLayout: "single",
 };
 
 function applyToViewSettings(d: ReaderDefaults) {
@@ -28,6 +31,7 @@ function applyToViewSettings(d: ReaderDefaults) {
     readingMode: d.readingMode,
     readingDirection: d.readingDirection,
     fitMode: d.fitMode,
+    pageLayout: d.pageLayout,
   }));
 }
 

@@ -7,11 +7,14 @@
 	import { readerSettings } from '$lib/reader/readerSettings';
 	import { logger } from '$lib/services/logger';
 	import { initShortcuts } from '$lib/services/keyboardShortcuts';
+	import ImportReport from '$lib/ui/ImportReport.svelte';
 	import { dev } from '$app/environment';
+	import { page } from '$app/stores';
+	import { publicPages } from '$lib/seo/site';
 	
 	onMount(() => {
 	  // Initialize services
-	  themeStore.init();
+	  void themeStore.init().catch((err) => logger.error('ThemeStore', 'Failed to initialize theme', err));
 	  readerSettings.init();
 	  initShortcuts();
 
@@ -70,9 +73,17 @@
 	}
 </script>
 
+<svelte:head>
+	{#if !$page.route.id || !Object.hasOwn(publicPages, $page.route.id)}
+		<meta name="robots" content="noindex" />
+	{/if}
+</svelte:head>
+
 <main>
 	<slot />
 </main>
+
+<ImportReport />
 
 {#if $isLoading}
 	<div class="loading-overlay" role="status" aria-label="Loading">

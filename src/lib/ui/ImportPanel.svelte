@@ -1,36 +1,57 @@
 <script lang="ts">
-  import { handleFile, handleUrlImport, isHttpUrl } from "$lib/services/comicProcessor";
+  import { onMount } from "svelte";
+  import { handleFiles, handleUrlImport, isHttpUrl } from "$lib/services/comicProcessor";
   import { directoryService } from "$lib/services/directoryService";
-  import { setError } from "$lib/store/session";
   import { logger } from "$lib/services/logger";
   import UrlImportConfirm from "$lib/ui/UrlImportConfirm.svelte";
 
-  let { oncomplete }: { oncomplete?: () => void } = $props();
+  let { oncomplete, onfolderlinked }: {
+    oncomplete?: () => void | Promise<void>;
+    onfolderlinked?: () => void | Promise<void>;
+  } = $props();
 
   let fileInput = $state<HTMLInputElement>();
+  let folderInput = $state<HTMLInputElement>();
   let dragActive = $state(false);
   let urlValue = $state("");
   let urlHint = $state<string | null>(null);
   let pendingUrl = $state<string | null>(null);
-  let syncing = $state(false);
+  let busyMessage = $state<string | null>(null);
+  let importError = $state<string>();
+  let folderCapabilities = $state<{ persistent: boolean; select: boolean; drop: boolean }>();
+  let useFolderSelection = $state(false);
 
-  const supportsFolderSync = typeof window !== "undefined" && "showDirectoryPicker" in window;
+  onMount(() => {
+    folderCapabilities = {
+      persistent: directoryService.supportsPersistentFolder,
+      select: directoryService.supportsFolderSelection,
+      drop: directoryService.supportsFolderDrop,
+    };
+    useFolderSelection = !folderCapabilities.persistent;
+  });
 
   async function complete() {
     await oncomplete?.();
   }
 
-  function openFilePicker() {
-    fileInput?.click();
+  async function importFiles(files: File[]) {
+    if (busyMessage || files.length === 0) return;
+    importError = undefined;
+    busyMessage = files.length > 1 ? "Importing comics…" : "Processing archive…";
+    try {
+      importError = await handleFiles(files, complete, (current, total) => {
+        busyMessage = "Importing comic " + current + " of " + total + "…";
+      });
+    } finally {
+      busyMessage = null;
+    }
   }
 
   async function onFileChange(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) {
-      await handleFile(file, complete);
-    }
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
     input.value = "";
+    await importFiles(files);
   }
 
   function onDragOver(event: DragEvent) {
@@ -46,9 +67,20 @@
     event.preventDefault();
     dragActive = false;
 
-    const file = event.dataTransfer?.files?.[0];
-    if (file) {
-      await handleFile(file, complete);
+    const transfer = event.dataTransfer;
+    if (!transfer) return;
+    const folders = Array.from(transfer.items)
+      .map((item) => item.webkitGetAsEntry?.())
+      .filter((entry): entry is FileSystemDirectoryEntry => !!entry?.isDirectory);
+    if (folders.length > 1) {
+      importError = "Drop one comic folder at a time.";
+    } else if (folders.length === 1) {
+      await linkFolder(async () => {
+        await directoryService.linkDroppedFolder(folders[0]);
+        return true;
+      });
+    } else {
+      await importFiles(Array.from(transfer.files));
     }
   }
 
@@ -63,14 +95,20 @@
 
     urlHint = null;
     pendingUrl = trimmed;
-    urlValue = "";
   }
 
   async function confirmUrlImport() {
     const url = pendingUrl;
     pendingUrl = null;
     if (url) {
-      await handleUrlImport(url, complete);
+      urlValue = "";
+      importError = undefined;
+      busyMessage = "Downloading comic…";
+      try {
+        importError = await handleUrlImport(url, complete);
+      } finally {
+        busyMessage = null;
+      }
     }
   }
 
@@ -78,83 +116,125 @@
     pendingUrl = null;
   }
 
-  async function syncFolder() {
-    if (!supportsFolderSync || syncing) return;
-    syncing = true;
+  async function linkFolder(select: () => Promise<unknown>, native = false) {
+    if (busyMessage) return;
+    importError = undefined;
+    busyMessage = "Opening folder…";
     try {
-      const handle = await directoryService.openComicsFolder();
-      if (handle) {
-        await complete();
+      if (await select()) {
+        await (onfolderlinked ?? oncomplete)?.();
       }
     } catch (err) {
-      logger.error("ImportPanel", "Failed to sync folder", err);
-      setError("Failed to sync folder. Please try again.");
+      logger.error("ImportPanel", "Failed to link folder", err);
+      if (native && directoryService.supportsFolderSelection) {
+        useFolderSelection = true;
+        importError = "Couldn't connect the folder. You can select it for this session.";
+      } else {
+        importError = "Couldn't open the folder. Please try again.";
+      }
     } finally {
-      syncing = false;
+      busyMessage = null;
+    }
+  }
+
+  function openFolderPicker() {
+    if (useFolderSelection) {
+      folderInput?.click();
+    } else {
+      void linkFolder(() => directoryService.openComicsFolder(), true);
+    }
+  }
+
+  function chooseFolderForSession() {
+    useFolderSelection = true;
+    folderInput?.click();
+  }
+
+  async function onFolderChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = input.files;
+    try {
+      if (files?.length) {
+        await linkFolder(() => directoryService.linkFileSelection(files));
+      }
+    } finally {
+      input.value = "";
     }
   }
 </script>
 
 <div class="import">
-  <div
+  <button
+    type="button"
     class="drop"
     class:active={dragActive}
     ondragover={onDragOver}
     ondragleave={onDragLeave}
     ondrop={onDrop}
-    role="button"
-    tabindex="0"
-    onclick={openFilePicker}
-    onkeydown={(e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        if (e.key === " ") e.preventDefault();
-        openFilePicker();
-      }
-    }}
+    disabled={busyMessage !== null}
+    onclick={() => fileInput?.click()}
   >
-    <div class="ic" aria-hidden="true">⤓</div>
-    <div>
-      <div class="h">Drop a comic, or choose a file</div>
-      <div class="p">CBZ · CBR</div>
-    </div>
-    <div class="cta">
-      <button type="button" class="btn" onclick={(e) => { e.stopPropagation(); openFilePicker(); }}>
-        Choose file
-      </button>
-    </div>
-  </div>
+    <span class="ic" aria-hidden="true">⤓</span>
+    <span>
+      <span class="h">{folderCapabilities?.drop ? "Drop comics or a folder" : "Drop comics here"}</span>
+      <span class="p">CBZ · CBR · ZIP · RAR</span>
+    </span>
+    <span class="cta">Choose files</span>
+  </button>
   <input
     bind:this={fileInput}
     type="file"
-    accept=".cbz,.cbr"
-    class="visually-hidden"
+    accept=".cbz,.cbr,.zip,.rar"
+    multiple
+    hidden
     onchange={onFileChange}
   />
 
   <div class="row2">
-    <span class="lbl">or link</span>
-    <input
-      type="text"
-      placeholder="https://…/comic.cbz"
-      bind:value={urlValue}
-      onkeydown={(e) => e.key === "Enter" && submitUrl()}
-    />
-    <button type="button" class="add" onclick={submitUrl}>Add</button>
+    <label class="lbl">
+      <span>or link</span>
+      <input
+        type="url"
+        placeholder="https://…/comic.cbz"
+        bind:value={urlValue}
+        disabled={busyMessage !== null}
+        onkeydown={(e) => e.key === "Enter" && submitUrl()}
+      />
+    </label>
+    <button type="button" class="add" onclick={submitUrl} disabled={busyMessage !== null}>
+      Add
+    </button>
   </div>
   {#if urlHint}
-    <p class="hint">{urlHint}</p>
+    <p class="hint" role="alert">{urlHint}</p>
+  {/if}
+  {#if importError}
+    <p class="hint" role="alert">{importError}</p>
+  {/if}
+  {#if busyMessage}
+    <p class="progress" role="status">{busyMessage}</p>
   {/if}
 </div>
 
-{#if supportsFolderSync}
-  <button type="button" class="sync" onclick={syncFolder} disabled={syncing}>
-    or sync a folder from your disk
+{#if folderCapabilities?.persistent || folderCapabilities?.select}
+  <button type="button" class="sync" onclick={openFolderPicker} disabled={busyMessage !== null}>
+    Link a folder
   </button>
-{:else}
-  <div class="sync-disabled">
-    <span class="sync sync--disabled">or sync a folder from your disk</span>
-    <p class="note">Requires a Chromium browser (Chrome/Edge).</p>
-  </div>
+  {#if folderCapabilities.select}
+    <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={onFolderChange} />
+    {#if !useFolderSelection}
+      <button type="button" class="sync" onclick={chooseFolderForSession} disabled={busyMessage !== null}>
+        Select for this session
+      </button>
+    {/if}
+  {/if}
+  {#if useFolderSelection}
+    <p class="note">Your catalog stays here. Select the folder again after reloading to read its files.</p>
+  {/if}
+{:else if folderCapabilities?.drop}
+  <p class="note">Drop a comic folder here to add it to your catalog.</p>
+{:else if folderCapabilities}
+  <p class="note">Folder access is unavailable in this browser. You can still add files.</p>
 {/if}
 
 {#if pendingUrl}
@@ -174,10 +254,15 @@
 
   .drop {
     display: flex;
+    width: 100%;
     align-items: center;
     gap: 14px;
     padding: 18px;
+    color: var(--color-text-main);
+    background: transparent;
+    border: 0;
     border-bottom: 1px dashed var(--color-border);
+    text-align: left;
     cursor: pointer;
   }
 
@@ -199,6 +284,7 @@
   }
 
   .drop .h {
+    display: block;
     font-weight: 700;
     font-size: 0.92rem;
     color: var(--color-text-main);
@@ -206,6 +292,7 @@
   }
 
   .drop .p {
+    display: block;
     font-size: 0.78rem;
     color: var(--color-text-secondary);
     margin-top: 2px;
@@ -214,9 +301,6 @@
 
   .drop .cta {
     margin-left: auto;
-  }
-
-  .btn {
     background: var(--color-primary);
     color: var(--color-bg-main);
     border: none;
@@ -228,13 +312,9 @@
     font-family: var(--font-base);
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+  button:disabled {
+    opacity: 0.65;
+    cursor: default;
   }
 
   .row2 {
@@ -245,6 +325,11 @@
   }
 
   .row2 .lbl {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
     font-family: var(--font-base);
     font-size: 0.6rem;
     letter-spacing: 0.14em;
@@ -255,6 +340,7 @@
 
   .row2 input {
     flex: 1;
+    min-width: 0;
     background: var(--color-bg-main);
     border: 1px solid var(--color-border);
     border-radius: 3px;
@@ -275,12 +361,17 @@
     font-family: var(--font-base);
   }
 
-  .hint {
+  .hint,
+  .progress {
     margin: 0;
     padding: 0 18px 14px;
     font-size: 0.76rem;
     color: var(--color-status-error);
     font-family: var(--font-base);
+  }
+
+  .progress {
+    color: var(--color-text-secondary);
   }
 
   .sync {
@@ -302,21 +393,23 @@
     opacity: 0.6;
   }
 
-  .sync-disabled {
-    margin: 16px auto 0;
-    text-align: center;
-  }
-
-  .sync--disabled {
-    color: var(--color-text-muted);
-    cursor: default;
-    pointer-events: none;
-  }
-
   .note {
     margin: 4px 0 0;
     font-size: 0.7rem;
     color: var(--color-text-muted);
     font-family: var(--font-base);
+    text-align: center;
+  }
+
+  @media (max-width: 420px) {
+    .drop,
+    .row2 {
+      gap: 8px;
+      padding-inline: 12px;
+    }
+
+    .drop .cta {
+      padding-inline: 10px;
+    }
   }
 </style>

@@ -1,179 +1,235 @@
-// Archive Manager for OnlineCbrReader
-// Supports ZIP (CBZ) and RAR (CBR) files using libarchive.js
-
+import { Archive } from "libarchive.js";
 import type { ComicPage } from "../../types/comic.js";
 import { logger } from "../services/logger.js";
-import { Archive } from "libarchive.js";
+
+type ArchiveReader = Awaited<ReturnType<typeof Archive.open>>;
+
+interface ArchiveFile {
+  extract(): Promise<File>;
+}
+
+interface ArchiveConnection {
+  controller: AbortController;
+  worker?: Worker;
+  archive?: ArchiveReader;
+}
+
+const WORKER_TIMEOUT_MS = 60_000;
+const IMAGE_TYPES: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".webp": "image/webp",
+};
+
+function imageType(filename: string): string | undefined {
+  return IMAGE_TYPES[filename.slice(filename.lastIndexOf(".")).toLowerCase()];
+}
+
+function isArchiveFile(item: unknown): item is ArchiveFile {
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    "extract" in item &&
+    typeof item.extract === "function"
+  );
+}
+
+export async function detectArchiveType(
+  blob: Blob,
+): Promise<"zip" | "rar" | "unknown"> {
+  const bytes = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+  if (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08))
+  ) {
+    return "zip";
+  }
+  const rarPrefix = [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07];
+  if (
+    rarPrefix.every((byte, index) => bytes[index] === byte) &&
+    (bytes[6] === 0x00 || (bytes[6] === 0x01 && bytes[7] === 0x00))
+  ) {
+    return "rar";
+  }
+  return "unknown";
+}
 
 class ArchiveManager {
-  private isInitialized = false;
-  private initPromise: Promise<void> | null = null;
-
-  constructor() {}
-
-  private async initialize(): Promise<void> {
-    if (this.isInitialized) return;
-    if (this.initPromise) return this.initPromise;
-
-    this.initPromise = (async () => {
-      try {
-        Archive.init({
-          workerUrl: "/libarchive/worker-bundle.js",
-        });
-
-        this.isInitialized = true;
-        logger.info("ArchiveManager", "libarchive.js initialized");
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Failed to initialize libarchive.js: ${message}`, {
-          cause: error,
-        });
-      }
-    })();
-
-    return this.initPromise;
-  }
-
-  private isImageFile(filename: string): boolean {
-    const imageExtensions = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"];
-    const extension = filename.toLowerCase().slice(filename.lastIndexOf("."));
-    return imageExtensions.includes(extension);
-  }
+  private connection: ArchiveConnection | undefined;
+  private entries = new WeakMap<ComicPage, ArchiveFile>();
 
   async openArchive(file: File): Promise<ComicPage[]> {
-    await this.initialize();
+    this.cleanup();
+    const connection: ArchiveConnection = { controller: new AbortController() };
+    this.connection = connection;
 
     try {
-      // Open the archive
-      const archive = await Archive.open(file);
-      logger.info("ArchiveManager", `Opened archive: ${file.name}`);
+      connection.archive = await this.runWorker(
+        connection,
+        async () => {
+          if (!(await this.isSupported(file))) {
+            throw new Error("Choose a CBZ, CBR, ZIP, or RAR archive.");
+          }
+          connection.controller.signal.throwIfAborted();
+          Archive.init({
+            getWorker: () => this.createWorker(connection),
+          });
+          return Archive.open(file);
+        },
+        "The archive reader did not finish opening the file.",
+      );
+      const archive = connection.archive;
+      const files = await this.runWorker(
+        connection,
+        async (): Promise<unknown> => archive.getFilesObject(),
+        "The archive reader did not finish listing pages.",
+      );
+      const entries: { name: string; file: ArchiveFile }[] = [];
 
-      // Get file listing
-      const filesObj = await archive.getFilesObject();
-
-      // Flatten and convert to our format
-      const entries: Array<{ name: string; size: number; archiveFile: any }> =
-        [];
-
-      const processFileObj = (obj: Record<string, any>, basePath = "") => {
-        for (const [name, item] of Object.entries(obj)) {
-          const fullPath = basePath ? `${basePath}/${name}` : name;
-
-          if (item && typeof item === "object" && "extract" in item) {
-            // This is a compressed file
-            if (this.isImageFile(fullPath)) {
-              entries.push({
-                name: fullPath,
-                size: (item as any).size || 0,
-                archiveFile: item,
-              });
-            }
-          } else if (typeof item === "object") {
-            // This is a directory, recurse
-            processFileObj(item as Record<string, any>, fullPath);
+      function collectPages(value: unknown, parent = "") {
+        if (value === null || typeof value !== "object") return;
+        for (const [name, item] of Object.entries(value)) {
+          const path = parent ? parent + "/" + name : name;
+          if (isArchiveFile(item)) {
+            if (imageType(path)) entries.push({ name: path, file: item });
+          } else {
+            collectPages(item, path);
           }
         }
-      };
+      }
 
-      processFileObj(filesObj as Record<string, any>);
-
-      // Sort entries by filename
-      const sortedEntries = entries.sort((a, b) =>
+      collectPages(files);
+      entries.sort((a, b) =>
         a.name.localeCompare(b.name, undefined, {
           numeric: true,
           sensitivity: "base",
         }),
       );
+      if (entries.length === 0) {
+        throw new Error("No supported images were found in this archive.");
+      }
 
-      logger.info(
-        "ArchiveManager",
-        `Found ${sortedEntries.length} image files`,
-      );
-
-      // Convert entries to ComicPage format
-      const pages: ComicPage[] = sortedEntries.map((entry, index) => ({
-        index,
-        filename: entry.name,
-        entry: entry.archiveFile, // Store the raw entry for later data loading
-      }));
-
-      return pages;
+      return entries.map((entry, index) => {
+        const page: ComicPage = { index, filename: entry.name };
+        this.entries.set(page, entry.file);
+        return page;
+      });
     } catch (error) {
-      logger.error("ArchiveManager", "Failed to open archive", error);
+      this.closeConnection(connection, error);
       throw error;
     }
   }
 
   async loadPage(page: ComicPage): Promise<void> {
-    if (page.blob) return; // Already loaded
-
-    const archiveFile = (page as any).entry;
-    if (!archiveFile) {
-      throw new Error("Page archive file not found");
+    if (page.blob) return;
+    const connection = this.connection;
+    const entry = this.entries.get(page);
+    if (!connection || !entry) {
+      throw new Error("This comic page is no longer available.");
     }
 
-    try {
-      // Extract the file using libarchive.js
-      const extractedFile = await archiveFile.extract();
-
-      // Create blob and URL
-      const mimeType = this.getMimeType(page.filename);
-      page.blob = new Blob([extractedFile], { type: mimeType });
-      page.url = URL.createObjectURL(page.blob);
-    } catch (error) {
-      logger.error(
-        "ArchiveManager",
-        `Failed to extract ${page.filename}`,
-        error,
-      );
-      throw new Error(
-        `Failed to extract page: ${error instanceof Error ? error.message : "Unknown error"}`,
-        { cause: error },
-      );
-    }
-  }
-
-  private getMimeType(filename: string): string {
-    const extension = filename.toLowerCase().slice(filename.lastIndexOf("."));
-    const mimeTypes: { [key: string]: string } = {
-      ".jpg": "image/jpeg",
-      ".jpeg": "image/jpeg",
-      ".png": "image/png",
-      ".gif": "image/gif",
-      ".bmp": "image/bmp",
-      ".webp": "image/webp",
-    };
-    return mimeTypes[extension] || "image/jpeg";
-  }
-
-  // Helper method to check if a file is supported
-  async isSupported(file: File): Promise<boolean> {
-    const filename = file.name.toLowerCase();
-    return (
-      filename.endsWith(".cbz") ||
-      filename.endsWith(".zip") ||
-      filename.endsWith(".cbr") ||
-      filename.endsWith(".rar")
+    const file = await this.runWorker(
+      connection,
+      () => entry.extract(),
+      "The archive reader did not finish extracting this page.",
     );
+    connection.controller.signal.throwIfAborted();
+    page.blob = new Blob([file], {
+      type: imageType(page.filename) ?? "image/jpeg",
+    });
   }
 
-  // Get file type for display purposes
-  async getFileType(file: File): Promise<"zip" | "rar" | "unknown"> {
-    const filename = file.name.toLowerCase();
-    if (filename.endsWith(".cbz") || filename.endsWith(".zip")) {
-      return "zip";
-    } else if (filename.endsWith(".cbr") || filename.endsWith(".rar")) {
-      return "rar";
-    } else {
-      return "unknown";
+  async isSupported(file: File): Promise<boolean> {
+    return (await detectArchiveType(file)) !== "unknown";
+  }
+
+  getFileType(file: File): Promise<"zip" | "rar" | "unknown"> {
+    return detectArchiveType(file);
+  }
+
+  cleanup(): void {
+    if (this.connection) {
+      this.closeConnection(
+        this.connection,
+        new Error("This archive was closed."),
+      );
     }
   }
 
-  // Clean up resources
-  cleanup(): void {
-    // The uncompress library doesn't provide explicit cleanup
-    // But we can revoke any object URLs that were created
-    logger.info("ArchiveManager", "Cleanup completed");
+  private createWorker(connection: ArchiveConnection): Worker {
+    const worker = new Worker(
+      import.meta.env.BASE_URL + "libarchive/worker-bundle.js",
+      { type: "module" },
+    );
+    connection.worker = worker;
+    const onFailure = () => {
+      this.closeConnection(
+        connection,
+        new Error("The archive reader could not start or stopped unexpectedly."),
+      );
+    };
+    worker.addEventListener("error", onFailure);
+    worker.addEventListener("messageerror", onFailure);
+    return worker;
+  }
+
+  private async runWorker<T>(
+    connection: ArchiveConnection,
+    run: () => Promise<T>,
+    timeoutMessage: string,
+  ): Promise<T> {
+    const { signal } = connection.controller;
+    signal.throwIfAborted();
+
+    let rejectAbort: (reason: unknown) => void = () => {};
+    const aborted = new Promise<never>((_, reject) => {
+      rejectAbort = reject;
+    });
+    const onAbort = () => rejectAbort(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    const timeout = setTimeout(
+      () => this.closeConnection(connection, new Error(timeoutMessage)),
+      WORKER_TIMEOUT_MS,
+    );
+    try {
+      return await Promise.race([
+        aborted,
+        Promise.resolve().then(() => {
+          signal.throwIfAborted();
+          return run();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  private closeConnection(connection: ArchiveConnection, reason: unknown) {
+    if (connection.controller.signal.aborted) return;
+    if (this.connection === connection) {
+      this.connection = undefined;
+      this.entries = new WeakMap();
+    }
+    connection.controller.abort(reason);
+    const { archive, worker } = connection;
+    connection.archive = undefined;
+    connection.worker = undefined;
+    if (archive) {
+      void archive
+        .close()
+        .catch((error: unknown) =>
+          logger.warn("ArchiveManager", "Could not close archive", error),
+        );
+    } else {
+      worker?.terminate();
+    }
   }
 }
 

@@ -1,8 +1,13 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
+
   const year = new Date().getFullYear();
 </script>
 
 <footer>
+  <nav aria-label="Help">
+    <a href={resolve("/faq")}>Comic reader FAQ</a>
+  </nav>
   <div class="cp">© {year} ComiKaiju. Built for readers.</div>
   <div class="pw">
     Powered by
@@ -23,6 +28,16 @@
 
   .cp {
     font-size: 0.8rem;
+  }
+
+  nav {
+    margin-bottom: 10px;
+    font-size: 0.85rem;
+  }
+
+  nav a {
+    color: var(--color-text-main);
+    text-underline-offset: 0.2em;
   }
 
   .pw {

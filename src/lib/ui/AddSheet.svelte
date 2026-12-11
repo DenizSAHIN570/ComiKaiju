@@ -1,73 +1,57 @@
 <script lang="ts">
   import ImportPanel from "$lib/ui/ImportPanel.svelte";
+  import { modal } from "$lib/ui/modal";
 
-  let { open, onclose, oncomplete }: {
+  let { open, onclose, oncomplete, onfolderlinked }: {
     open: boolean;
     onclose?: () => void;
-    oncomplete?: () => void;
+    oncomplete?: () => void | Promise<void>;
+    onfolderlinked?: () => void | Promise<void>;
   } = $props();
 
   function close() {
     onclose?.();
   }
 
-  function onKeydown(event: KeyboardEvent) {
-    if (open && event.key === "Escape") {
-      close();
-    }
-  }
-
-  function onBackdropClick() {
+  function cancel(event: Event) {
+    event.preventDefault();
     close();
-  }
-
-  function onSheetClick(event: MouseEvent) {
-    event.stopPropagation();
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-{#if open}
-  <div class="backdrop" onclick={onBackdropClick} role="presentation">
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div
-      class="sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Add comics"
-      onclick={onSheetClick}
-    >
-      <div class="header">
-        <h2>Add comics</h2>
-        <button type="button" class="close" onclick={close} aria-label="Close">✕</button>
-      </div>
-      <div class="body">
-        <ImportPanel {oncomplete} />
-      </div>
+<dialog
+  class="sheet"
+  use:modal={open}
+  aria-labelledby="add-comics-title"
+  oncancel={cancel}
+  onpointerdown={(event) => {
+    if (event.target === event.currentTarget) close();
+  }}
+>
+  {#if open}
+    <div class="header">
+      <h2 id="add-comics-title">Add comics</h2>
+      <button type="button" class="close" onclick={close} aria-label="Close">✕</button>
     </div>
-  </div>
-{/if}
+    <div class="body">
+      <ImportPanel {oncomplete} {onfolderlinked} />
+    </div>
+  {/if}
+</dialog>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
+  .sheet::backdrop {
     background: color-mix(in srgb, var(--color-text-main) 45%, transparent);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    z-index: 100;
   }
 
   .sheet {
-    width: 100%;
-    max-width: 560px;
-    max-height: 90vh;
+    width: min(560px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
     overflow-y: auto;
     background: var(--color-bg-main);
+    color: var(--color-text-main);
     border: 1px solid var(--color-border);
     border-radius: 3px;
     box-shadow: 0 20px 40px color-mix(in srgb, var(--color-text-main) 20%, transparent);
@@ -91,8 +75,8 @@
   }
 
   .close {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    height: 44px;
     display: grid;
     place-items: center;
     background: transparent;

@@ -14,10 +14,12 @@
       size?: number;
       updatedAt?: number;
       thumbnail?: string;
+      canDelete?: boolean;
       metadata?: {
         title?: string;
         currentPage?: number;
         totalPages?: number;
+        lastRead?: Date;
         coverThumbnail?: string;
       };
     }>;
@@ -76,18 +78,18 @@
     return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "2-digit" });
   }
 
-  function progressCaption(current?: number, total?: number): string {
+  function progressCaption(current?: number, total?: number, lastRead?: Date): string {
     if (!total) return "";
     if (current != null && current + 1 >= total) return "finished";
-    if (current == null || current === 0) return "not started";
+    if (current == null || (current === 0 && !lastRead)) return "not started";
     const pct = Math.round(((current + 1) / total) * 100);
     return `page ${current + 1} / ${total} · ${pct}%`;
   }
 
-  function progressPercent(current?: number, total?: number): number {
+  function progressPercent(current?: number, total?: number, lastRead?: Date): number {
     if (!total) return 0;
     if (current != null && current + 1 >= total) return 100;
-    if (current == null || current === 0) return 0;
+    if (current == null || (current === 0 && !lastRead)) return 0;
     return Math.min(100, Math.round(((current + 1) / total) * 100));
   }
 </script>
@@ -99,6 +101,7 @@
     {@const thumb = comic.metadata?.coverThumbnail ?? comic.thumbnail}
     {@const total = comic.metadata?.totalPages}
     {@const current = comic.metadata?.currentPage}
+    {@const lastRead = comic.metadata?.lastRead}
     {@const kicker = i === 0 && autoOpenFirst ? "Now reading" : "Comic"}
     <div
       role="button"
@@ -112,7 +115,7 @@
       onfocusin={() => open(comic.id)}
       onclick={() => open(comic.id)}
       onkeydown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           open(comic.id);
         }
@@ -132,8 +135,8 @@
             <div class="row"><span class="lab">Format</span><span class="val">{extension(comic.name)}</span></div>
             <div class="row"><span class="lab">Added</span><span class="val">{formatDate(comic.updatedAt)}</span></div>
           </div>
-          <div class="prog"><i style="width:{progressPercent(current, total)}%"></i></div>
-          <div class="pcap">{progressCaption(current, total)}</div>
+          <div class="prog"><i style="width:{progressPercent(current, total, lastRead)}%"></i></div>
+          <div class="pcap">{progressCaption(current, total, lastRead)}</div>
           <div class="actions">
             <button
               type="button"
@@ -145,17 +148,19 @@
             >
               Read →
             </button>
-            <button
-              type="button"
-              class="del"
-              onclick={(e) => {
-                e.stopPropagation();
-                ondelete?.(comic.id);
-              }}
-              aria-label="Delete"
-            >
-              ⋯
-            </button>
+            {#if ondelete && comic.canDelete !== false}
+              <button
+                type="button"
+                class="del"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ondelete?.(comic.id);
+                }}
+                aria-label="Delete"
+              >
+                ⋯
+              </button>
+            {/if}
           </div>
         </div>
       {/if}
