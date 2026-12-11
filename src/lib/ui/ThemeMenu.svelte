@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { themeStore, allThemesFrom, getActiveTheme } from '$lib/theme/themeStore';
-	import { type ThemeMode } from '$lib/theme/themeSchema';
+	import { themeStore, allThemesFrom, getActiveTheme } from '#lib/theme/themeStore.ts';
+	import { type ThemeMode } from '#lib/theme/themeSchema.ts';
 
 	let open = false;
 	$: state = $themeStore;

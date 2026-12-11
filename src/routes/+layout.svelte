@@ -1,16 +1,18 @@
 <script lang="ts">
 	import '../app.css';
-	import { onMount } from 'svelte';
-	import { error, clearError, isLoading, loadingMessage, downloadProgress, setError } from '$lib/store/session.js';
-	import { formatBytes } from '$lib/utils/format.js';
-	import { themeStore } from '$lib/theme/themeStore';
-	import { readerSettings } from '$lib/reader/readerSettings';
-	import { logger } from '$lib/services/logger';
-	import { initShortcuts } from '$lib/services/keyboardShortcuts';
-	import ImportReport from '$lib/ui/ImportReport.svelte';
-	import { dev } from '$app/environment';
-	import { page } from '$app/stores';
-	import { publicPages } from '$lib/seo/site';
+	import { onMount, type Snippet } from 'svelte';
+	import { error, clearError, isLoading, loadingMessage, downloadProgress, setError } from '#lib/store/session.ts';
+	import { formatBytes } from '#lib/utils/format.ts';
+	import { themeStore } from '#lib/theme/themeStore.ts';
+	import { readerSettings } from '#lib/reader/readerSettings.ts';
+	import { logger } from '#lib/services/logger.ts';
+	import { initShortcuts } from '#lib/services/keyboardShortcuts.ts';
+	import ImportReport from '#lib/ui/ImportReport.svelte';
+	import { dev } from '$app/env';
+	import { page } from '$app/state';
+	import { publicPages } from '#lib/seo/site.ts';
+
+	let { children }: { children: Snippet } = $props();
 	
 	onMount(() => {
 	  // Initialize services
@@ -66,21 +68,21 @@
 	});
 	
 	// Auto-clear non-critical errors
-	$: if ($error && $error.severity !== 'critical') {
-		setTimeout(() => {
-			clearError();
-		}, 10000);
-	}
+	$effect(() => {
+		if (!$error || $error.severity === 'critical') return;
+		const timer = setTimeout(clearError, 10000);
+		return () => clearTimeout(timer);
+	});
 </script>
 
 <svelte:head>
-	{#if !$page.route.id || !Object.hasOwn(publicPages, $page.route.id)}
+	{#if !page.route.id || !Object.hasOwn(publicPages, page.route.id)}
 		<meta name="robots" content="noindex" />
 	{/if}
 </svelte:head>
 
 <main>
-	<slot />
+	{@render children()}
 </main>
 
 <ImportReport />
@@ -127,7 +129,7 @@
 					<span class="error-code">Code: {$error.code}</span>
 				{/if}
 			</div>
-			<button class="error-dismiss" on:click={clearError} aria-label="Dismiss">✕</button>
+			<button class="error-dismiss" onclick={clearError} aria-label="Dismiss">✕</button>
 		</div>
 	</div>
 {/if}

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 
-vi.mock("$lib/storage/comicStorage", () => {
+vi.mock("#lib/storage/comicStorage.ts", () => {
   const store = new Map<string, unknown>();
   return {
     comicStorage: {

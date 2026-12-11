@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { batchImportResults } from "$lib/services/comicProcessor";
-  import { modal } from "$lib/ui/modal";
+  import { batchImportResults } from "#lib/services/comicProcessor.ts";
+  import { modal } from "#lib/ui/modal.ts";
 
   const statusLabels = {
     imported: "Added",

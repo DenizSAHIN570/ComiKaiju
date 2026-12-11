@@ -1,39 +1,39 @@
-/// <reference types="@sveltejs/kit" />
-import { build, files, prerendered, version } from "$service-worker";
+import { version } from "$app/env";
+import { assets, immutable, prerendered } from "$app/manifest";
+import { self } from "$app/service-worker";
 
 // Create a unique cache name for this deployment
 const CACHE_NAME = `cache-${version}`;
 
-const ASSETS = [
-  ...build, // the app itself
-  ...files, // everything in `static`
-  ...prerendered, // the prerendered HTML pages (/, /library, /reader, /settings)
-];
+const APP_SHELL = self.registration.scope;
+const ASSETS = [...immutable, ...assets, ...prerendered].map(
+  ({ path }) => new URL(path, APP_SHELL).href,
+);
 
-self.addEventListener("install", (event: any) => {
+self.addEventListener("install", (event) => {
   // Create a new cache and add all files to it
   async function addFilesToCache() {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(ASSETS);
+    await self.skipWaiting();
   }
 
   event.waitUntil(addFilesToCache());
-  (self as any).skipWaiting();
 });
 
-self.addEventListener("activate", (event: any) => {
+self.addEventListener("activate", (event) => {
   // Remove previous cached data from disk
   async function deleteOldCaches() {
     for (const key of await caches.keys()) {
       if (key !== CACHE_NAME) await caches.delete(key);
     }
+    await self.clients.claim();
   }
 
   event.waitUntil(deleteOldCaches());
-  (self as any).clients.claim();
 });
 
-self.addEventListener("fetch", (event: any) => {
+self.addEventListener("fetch", (event) => {
   // ignore POST requests etc
   if (event.request.method !== "GET") return;
 
@@ -52,7 +52,7 @@ self.addEventListener("fetch", (event: any) => {
       const networkResponse = await fetch(event.request);
 
       if (networkResponse.status === 200) {
-        cache.put(event.request, networkResponse.clone());
+        event.waitUntil(cache.put(event.request, networkResponse.clone()).catch(() => {}));
       }
 
       return networkResponse;
@@ -61,7 +61,7 @@ self.addEventListener("fetch", (event: any) => {
       // route we haven't stored still has to boot the app, so fall back to the
       // cached app shell; the client router takes it from there.
       if (event.request.mode === "navigate") {
-        const shell = await cache.match("/");
+        const shell = await cache.match(APP_SHELL);
         if (shell) return shell;
       }
 

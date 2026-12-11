@@ -42,7 +42,7 @@ export default [
     },
   },
   {
-    files: ["src/service-worker.ts"],
+    files: ["src/service-worker/**/*.ts"],
     languageOptions: {
       globals: {
         ...globals.serviceworker,

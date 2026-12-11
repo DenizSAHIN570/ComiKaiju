@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from "$lib/ui/modal";
+  import { modal } from "#lib/ui/modal.ts";
 
   interface Props {
     url: string;

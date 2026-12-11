@@ -1,6 +1,6 @@
 <script lang="ts">
-  import ImportPanel from "$lib/ui/ImportPanel.svelte";
-  import { modal } from "$lib/ui/modal";
+  import ImportPanel from "#lib/ui/ImportPanel.svelte";
+  import { modal } from "#lib/ui/modal.ts";
 
   let { open, onclose, oncomplete, onfolderlinked }: {
     open: boolean;

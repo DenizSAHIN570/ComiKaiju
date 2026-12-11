@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import ThemeMenu from '$lib/ui/ThemeMenu.svelte';
+	import ThemeMenu from '#lib/ui/ThemeMenu.svelte';
+	const message = $derived(page.error?.message);
 </script>
 
 <svelte:head>
-	<title>{$page.status}: {$page.error?.message || 'Error'} - ComiKaiju</title>
+	<title>{page.status}: {message || 'Error'} - ComiKaiju</title>
 </svelte:head>
 
 <div class="min-h-screen bg-bg-main text-text-main flex flex-col items-center justify-center p-4 relative overflow-hidden">
@@ -16,14 +17,14 @@
 
 	<div class="relative z-10 text-center max-w-md w-full">
 		<h1 class="text-9xl font-black text-primary mb-4 tracking-tighter opacity-20 select-none">
-			{$page.status}
+			{page.status}
 		</h1>
 		
 		<div class="absolute inset-0 flex flex-col items-center justify-center">
 			<div class="bg-bg-surface p-8 rounded-2xl shadow-2xl border border-border backdrop-blur-sm">
 				<h2 class="text-2xl font-bold mb-2">Page Not Found</h2>
 				<p class="text-text-secondary mb-6">
-					{$page.error?.message || "The comic you're looking for seems to be in another dimension."}
+					{message || "The comic you're looking for seems to be in another dimension."}
 				</p>
 				
 				<a

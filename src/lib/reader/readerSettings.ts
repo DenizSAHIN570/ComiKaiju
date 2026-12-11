@@ -1,7 +1,7 @@
 import { writable, get } from "svelte/store";
-import { browser } from "$app/environment";
-import { comicStorage } from "$lib/storage/comicStorage";
-import { viewSettings } from "$lib/store/session";
+import { browser } from "$app/env";
+import { comicStorage } from "#lib/storage/comicStorage.ts";
+import { viewSettings } from "#lib/store/session.ts";
 import type { PageLayout } from "./pageLayout";
 
 export type ReadingMode = "horizontal" | "vertical";

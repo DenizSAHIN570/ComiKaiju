@@ -1,6 +1,6 @@
 import { writable, get } from "svelte/store";
-import { browser } from "$app/environment";
-import { logger } from "$lib/services/logger";
+import { browser } from "$app/env";
+import { logger } from "#lib/services/logger.ts";
 import {
   PRESETS,
   DEFAULT_THEME_ID,

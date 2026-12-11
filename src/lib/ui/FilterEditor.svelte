@@ -1,10 +1,10 @@
 <!-- Filter Editor - build a custom filter from four adjustment groups -->
 <script lang="ts">
-  import { customFilterParameters, CUSTOM_FILTER_FUNCTIONS } from '$lib/store/filterStore';
+  import { customFilterParameters, CUSTOM_FILTER_FUNCTIONS } from '#lib/store/filterStore.ts';
   import type { FilterConfig } from '../../types/filterConfig';
-  import { configValidator } from '$lib/services/configValidator';
-  import { FilterEngine } from '$lib/services/filterEngine';
-  import { logger } from '$lib/services/logger';
+  import { configValidator } from '#lib/services/configValidator.ts';
+  import { FilterEngine } from '#lib/services/filterEngine.ts';
+  import { logger } from '#lib/services/logger.ts';
 
   export let open = false;
   export let initialConfig: FilterConfig | null = null;

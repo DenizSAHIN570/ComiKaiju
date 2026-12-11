@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import CoverArt from "$lib/ui/CoverArt.svelte";
+  import CoverArt from "#lib/ui/CoverArt.svelte";
 
   let {
     comics,

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from "$lib/theme/themeStore";
-  import { orderThemesForPicker } from "$lib/theme/themeOrder";
-  import type { ThemeMode, Palette } from "$lib/theme/themeSchema";
+  import { themeStore, allThemesFrom, getActiveTheme, PRESET_IDS } from "#lib/theme/themeStore.ts";
+  import { orderThemesForPicker } from "#lib/theme/themeOrder.ts";
+  import type { ThemeMode, Palette } from "#lib/theme/themeSchema.ts";
   import { resolve } from "$app/paths";
 
   interface InstallPromptEvent extends Event {

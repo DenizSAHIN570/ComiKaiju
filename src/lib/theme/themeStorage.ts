@@ -1,4 +1,4 @@
-import { comicStorage } from "$lib/storage/comicStorage";
+import { comicStorage } from "#lib/storage/comicStorage.ts";
 import { themeValidator } from "./themeValidator";
 import { DEFAULT_THEME_ID, type Theme, type ThemeMode } from "./themeSchema";
 import type { ThemeMeta } from "./themeOrder";

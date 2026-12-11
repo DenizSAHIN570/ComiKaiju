@@ -57,6 +57,8 @@ src/
 
 ## Getting Started
 
+Use Node.js 22.22.2 or later on the 22.x line, or Node.js 24.15.0 or later on the 24.x line. The project’s `.nvmrc` selects Node.js 22.
+
 First, install the dependencies:
 
 ```bash

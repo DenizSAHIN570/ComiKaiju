@@ -1,25 +1,26 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { comicStorage } from '$lib/storage/comicStorage.js';
-	import { clearError, setComic, setLoading, setError } from '$lib/store/session.js';
-	import { handleUrlImport, isHttpUrl, openImportedComic } from '$lib/services/comicProcessor.js';
-	import { logger } from '$lib/services/logger';
-	import { directoryService, type LinkedFolder } from '$lib/services/directoryService';
-	import { calculateHash } from '$lib/utils/hash';
-	import { readingTimestamp } from '$lib/storage/progressBackup';
+	import { comicStorage } from '#lib/storage/comicStorage.ts';
+	import { clearError, setComic, setLoading, setError } from '#lib/store/session.ts';
+	import { handleUrlImport, isHttpUrl, openImportedComic } from '#lib/services/comicProcessor.ts';
+	import { logger } from '#lib/services/logger.ts';
+	import { directoryService, type LinkedFolder } from '#lib/services/directoryService.ts';
+	import { calculateHash } from '#lib/utils/hash.ts';
+	import { readingTimestamp } from '#lib/storage/progressBackup.ts';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { ComicBook, FileSystemItem, LinkedComic } from '../types/comic';
-	import AppBar from '$lib/ui/AppBar.svelte';
-	import ContinueBand from '$lib/ui/ContinueBand.svelte';
-	import ComicShelf from '$lib/ui/ComicShelf.svelte';
-	import FeatureColophon from '$lib/ui/FeatureColophon.svelte';
-	import SiteFooter from '$lib/ui/SiteFooter.svelte';
-	import AddSheet from '$lib/ui/AddSheet.svelte';
-	import ImportPanel from '$lib/ui/ImportPanel.svelte';
-	import HeroCoverWall from '$lib/ui/HeroCoverWall.svelte';
-	import UrlImportConfirm from '$lib/ui/UrlImportConfirm.svelte';
-	import PageSeo from '$lib/ui/PageSeo.svelte';
+	import AppBar from '#lib/ui/AppBar.svelte';
+	import ContinueBand from '#lib/ui/ContinueBand.svelte';
+	import ComicShelf from '#lib/ui/ComicShelf.svelte';
+	import FeatureColophon from '#lib/ui/FeatureColophon.svelte';
+	import SiteFooter from '#lib/ui/SiteFooter.svelte';
+	import AddSheet from '#lib/ui/AddSheet.svelte';
+	import ImportPanel from '#lib/ui/ImportPanel.svelte';
+	import HeroCoverWall from '#lib/ui/HeroCoverWall.svelte';
+	import UrlImportConfirm from '#lib/ui/UrlImportConfirm.svelte';
+	import PageSeo from '#lib/ui/PageSeo.svelte';
 
 	type RecentImport = FileSystemItem & { kind: 'imported'; metadata?: ComicBook };
 	type RecentLink = {
@@ -55,7 +56,11 @@
 			pendingImportUrl = urlParam;
 			const cleanUrl = new URL(window.location.href);
 			cleanUrl.searchParams.delete('url');
-			window.history.replaceState({}, '', cleanUrl.toString());
+			// The current URL already includes the configured base path.
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
+			void goto(cleanUrl, { shallow: true, replace: true, state: page.state }).catch((error) =>
+				logger.warn('Home', 'Could not clear the import link from the address bar', error)
+			);
 		}
 
 		try {

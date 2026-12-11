@@ -45,7 +45,7 @@ Errors flow through the `session` store via `setError()` and display as a toast 
 
 ## Coding Conventions
 
-- Use the `logger` service (`$lib/services/logger`) instead of `console.log`
+- Use the `logger` service (`#lib/services/logger.ts`) instead of `console.log`
 - Push errors to the session store (`setError()`) for UI display — don't handle them silently
 - All comic-related types are defined in `src/types/comic.ts`
 - Use Svelte stores in `src/lib/store/` for global reactive state

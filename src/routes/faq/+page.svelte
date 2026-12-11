@@ -1,8 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import AppBar from "$lib/ui/AppBar.svelte";
-  import PageSeo from "$lib/ui/PageSeo.svelte";
-  import SiteFooter from "$lib/ui/SiteFooter.svelte";
+  import AppBar from "#lib/ui/AppBar.svelte";
+  import PageSeo from "#lib/ui/PageSeo.svelte";
+  import SiteFooter from "#lib/ui/SiteFooter.svelte";
 </script>
 
 <PageSeo path="/faq" />

@@ -1,5 +1,5 @@
 import { writable, type Writable } from "svelte/store";
-import { comicStorage } from "$lib/storage/comicStorage";
+import { comicStorage } from "#lib/storage/comicStorage.ts";
 import type { FilterConfig } from "../../types/filterConfig.js";
 
 export {

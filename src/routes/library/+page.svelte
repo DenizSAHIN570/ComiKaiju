@@ -1,26 +1,26 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { goto, pushState, replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { comicStorage } from '$lib/storage/comicStorage';
-	import { formatProgressBackup, parseProgressBackup } from '$lib/storage/progressBackup';
+	import { comicStorage } from '#lib/storage/comicStorage.ts';
+	import { formatProgressBackup, parseProgressBackup } from '#lib/storage/progressBackup.ts';
 	import type { ComicBook, FileSystemItem, LinkedComic } from '../../types/comic';
-	import { setComic, setLoading, setError, clearError } from '$lib/store/session';
-	import { inspectComic, openImportedComic } from '$lib/services/comicProcessor';
-	import { logger } from '$lib/services/logger';
+	import { setComic, setLoading, setError, clearError } from '#lib/store/session.ts';
+	import { inspectComic, openImportedComic } from '#lib/services/comicProcessor.ts';
+	import { logger } from '#lib/services/logger.ts';
 	import {
 		directoryService,
 		type DirectoryFile,
 		type LinkedFolder
-	} from '$lib/services/directoryService';
-	import { calculateHash } from '$lib/utils/hash';
-	import { formatBytes } from '$lib/utils/format';
-	import AppBar from '$lib/ui/AppBar.svelte';
-	import SiteFooter from '$lib/ui/SiteFooter.svelte';
-	import AddSheet from '$lib/ui/AddSheet.svelte';
-	import CoverCard from '$lib/ui/CoverCard.svelte';
+	} from '#lib/services/directoryService.ts';
+	import { calculateHash } from '#lib/utils/hash.ts';
+	import { formatBytes } from '#lib/utils/format.ts';
+	import AppBar from '#lib/ui/AppBar.svelte';
+	import SiteFooter from '#lib/ui/SiteFooter.svelte';
+	import AddSheet from '#lib/ui/AddSheet.svelte';
+	import CoverCard from '#lib/ui/CoverCard.svelte';
 
 	type LibraryComic = FileSystemItem & { metadata?: ComicBook };
 	type FolderStatus = 'loading' | 'ready' | 'needsAccess' | 'error';
@@ -99,7 +99,7 @@
 	});
 	onDestroy(() => folderScan?.abort());
 
-	function browse(params: URLSearchParams, replace = false) {
+	async function browse(params: URLSearchParams, replace = false) {
 		const serialized = params.toString();
 		const fragment = serialized ? '#' + serialized : '';
 		if (fragment === libraryFragment) return;
@@ -107,8 +107,7 @@
 			? `/library#${serialized}`
 			: '/library';
 		const state = { ...page.state, libraryFragment: fragment };
-		if (replace) replaceState(resolve(destination), state);
-		else pushState(resolve(destination), state);
+		await goto(resolve(destination), { shallow: true, replace, state });
 	}
 
 	function updateBrowseParameter(name: 'folder' | 'search', value: string, replace = false) {
@@ -118,11 +117,11 @@
 		const params = new URLSearchParams(location);
 		if (value) params.set(name, value);
 		else params.delete(name);
-		browse(params, replace);
+		return browse(params, replace);
 	}
 
 	function browseFolder(path: string, replace = false) {
-		updateBrowseParameter('folder', path, replace);
+		return updateBrowseParameter('folder', path, replace);
 	}
 
 	function showCatalog(files: LinkedComic[]) {
@@ -185,7 +184,7 @@
 		folderFiles.clear();
 		for (const file of files) folderFiles.set(file.path, file);
 		showCatalog(comics);
-		if (folderPath && !comics.some((file) => file.path.startsWith(folderPath))) browseFolder('', true);
+		if (folderPath && !comics.some((file) => file.path.startsWith(folderPath))) await browseFolder('', true);
 		folderStatus = 'ready';
 		void indexCovers(comics, signal);
 	}
@@ -288,7 +287,7 @@
 	async function onFolderLinked() {
 		addOpen = false;
 		const linked = await directoryService.getFolder();
-		if (linked?.id !== folder?.id) browse(new URLSearchParams(), true);
+		if (linked?.id !== folder?.id) await browse(new URLSearchParams(), true);
 		await checkStoredFolder();
 	}
 

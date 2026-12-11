@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { premadeFilters } from '$lib/store/filterStore';
-  import type { FilterConfig } from '$lib/store/filterStore';
+  import { premadeFilters } from '#lib/store/filterStore.ts';
+  import type { FilterConfig } from '#lib/store/filterStore.ts';
 
   export let activeConfig: FilterConfig | null = null;
   export let customFilters: FilterConfig[] = [];
