@@ -31,8 +31,16 @@
 	let renderedLayout: PageLayout | undefined;
 	let mounted = false;
 	let pageRequest = 0;
-	// Request-owned object URLs, released when decoded or superseded.
+	// Object URLs of in-flight decodes, released once decoded (or on destroy).
 	const pendingImageUrls = new Set<string>();
+	// Decoded-page cache: the visible spread plus one spread either side, so a
+	// page turn draws immediately. In-flight decodes are shared, so flipping
+	// mid-load reuses the work instead of restarting it. Plain Maps: internal
+	// bookkeeping, never read reactively.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const decodedPages = new Map<number, HTMLImageElement>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const pendingDecodes = new Map<number, Promise<HTMLImageElement>>();
 
 	let isImageLoading = false;
 	let failedPages: number[] = [];
@@ -122,6 +130,8 @@
 		canvas?.removeEventListener('wheel', handleWheel);
 
 		activePointers.clear();
+		decodedPages.clear();
+		pendingDecodes.clear();
 		releaseImageUrls();
 	});
 
@@ -130,9 +140,8 @@
 		pendingImageUrls.clear();
 	}
 
-	async function decodePage(index: number, request: number) {
+	async function decodePage(index: number) {
 		const blob = await onExtractPage(index);
-		if (request !== pageRequest) throw new Error('Page request superseded');
 		const img = new Image();
 		const url = URL.createObjectURL(blob);
 		pendingImageUrls.add(url);
@@ -145,15 +154,54 @@
 		}
 	}
 
+	function getPage(index: number): Promise<HTMLImageElement> {
+		const cached = decodedPages.get(index);
+		if (cached) return Promise.resolve(cached);
+		let pending = pendingDecodes.get(index);
+		if (!pending) {
+			pending = decodePage(index)
+				.then((img) => {
+					decodedPages.set(index, img);
+					return img;
+				})
+				.finally(() => pendingDecodes.delete(index));
+			pendingDecodes.set(index, pending);
+		}
+		return pending;
+	}
+
+	// Keep only the visible spread and its neighbours, then warm the next
+	// spread (most likely turn) followed by the previous one.
+	async function preloadAround(first: number, last: number, layout: PageLayout) {
+		const count = comic.totalPages;
+		const next = last + 1 < count ? getPageRange(last + 1, count, layout) : null;
+		const prev = first > 0 ? getPageRange(first - 1, count, layout) : null;
+		const keepFrom = prev?.first ?? first;
+		const keepTo = next?.last ?? last;
+		for (const index of decodedPages.keys()) {
+			if (index < keepFrom || index > keepTo) decodedPages.delete(index);
+		}
+		for (const range of [next, prev]) {
+			if (!range) continue;
+			for (let index = range.first; index <= range.last; index++) {
+				try {
+					await getPage(index);
+				} catch (error) {
+					logger.warn('CanvasViewer', `Failed to preload page ${index}`, error);
+				}
+			}
+		}
+	}
+
 	async function loadCurrentPages(first: number, last: number, layout: PageLayout) {
 		if (first < 0 || last < first || last >= comic.totalPages) return;
 
 		const request = ++pageRequest;
-		releaseImageUrls();
-		isImageLoading = true;
-		failedPages = [];
 		const indexes = first === last ? [first] : [first, last];
-		const results = await Promise.allSettled(indexes.map((index) => decodePage(index, request)));
+		// Cached pages draw without flashing the loading overlay.
+		isImageLoading = indexes.some((index) => !decodedPages.has(index));
+		failedPages = [];
+		const results = await Promise.allSettled(indexes.map((index) => getPage(index)));
 		if (request !== pageRequest) return;
 
 		const nextImages: HTMLImageElement[] = [];
@@ -177,6 +225,7 @@
 		else drawCurrentImage();
 		failedPages = failures;
 		isImageLoading = false;
+		void preloadAround(first, last, layout);
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
