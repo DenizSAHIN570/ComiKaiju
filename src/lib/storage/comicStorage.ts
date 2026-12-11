@@ -10,6 +10,7 @@ import type {
 } from '../../types/comic.js';
 import type { FilterConfig } from '../../types/filterConfig.js';
 import { calculateHash } from '../utils/hash.js';
+import { renamedFileName } from '../utils/format.js';
 import { logger } from '../services/logger.js';
 import { linkedReadingHistory } from './linkedHistory.js';
 import { latestProgress, readingTimestamp, type ReadingProgressEntry } from './progressBackup.js';
@@ -527,6 +528,44 @@ class ComicStorageManager {
 			transaction.oncomplete = () => resolve();
 			transaction.onabort = () =>
 				reject(transaction.error ?? new Error('Failed to update comic progress'));
+		});
+	}
+
+	/** Renames an imported comic: updates its title and file name (keeping the extension). */
+	async renameComic(id: string, title: string): Promise<FileSystemItem> {
+		const trimmed = title.trim();
+		if (!trimmed) throw new Error('Title cannot be empty');
+		const db = await this.ensureDB();
+
+		return new Promise((resolve, reject) => {
+			const tx = db.transaction([this.itemsStoreName, this.metadataStoreName], 'readwrite');
+			const items = tx.objectStore(this.itemsStoreName);
+			const metadata = tx.objectStore(this.metadataStoreName);
+			let updated: FileSystemItem | undefined;
+
+			const itemRequest = items.get(id);
+			itemRequest.onsuccess = () => {
+				const item = itemRequest.result as FileSystemItem | undefined;
+				if (!item) {
+					tx.abort();
+					return;
+				}
+				updated = { ...item, name: renamedFileName(item.name, trimmed) };
+				items.put(updated);
+
+				const metadataRequest = metadata.get(id);
+				metadataRequest.onsuccess = () => {
+					const record = metadataRequest.result as ComicBook | undefined;
+					if (record && updated) {
+						metadata.put({ ...record, title: trimmed, filename: updated.name });
+					}
+				};
+			};
+			tx.oncomplete = () => {
+				if (updated) resolve(updated);
+				else reject(new Error('Comic not found'));
+			};
+			tx.onabort = () => reject(tx.error ?? new Error('Failed to rename comic'));
 		});
 	}
 

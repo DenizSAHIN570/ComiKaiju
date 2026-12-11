@@ -11,6 +11,7 @@ import {
 	setDownloadProgress
 } from '#lib/store/session.ts';
 import { logger } from './logger.js';
+import { titleFromFileName } from '#lib/utils/format.ts';
 import type { ComicBook, FileSystemItem } from '../../types/comic.js';
 
 type ArchiveType = 'zip' | 'rar';
@@ -127,7 +128,7 @@ function initialMetadata(
 	return {
 		id: item.id,
 		contentHash: item.contentHash,
-		title: item.name.replace(/\.(cbz|zip|cbr|rar)$/i, ''),
+		title: titleFromFileName(item.name),
 		filename: item.name,
 		pages,
 		currentPage: 0,

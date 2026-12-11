@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActionMenu, { type MenuAction } from '#lib/ui/ActionMenu.svelte';
 	import CoverArt from '#lib/ui/CoverArt.svelte';
 
 	let {
@@ -8,7 +9,7 @@
 		meta,
 		progress,
 		onopen,
-		ondelete
+		actions
 	}: {
 		title: string;
 		thumbnail?: string;
@@ -16,7 +17,7 @@
 		meta?: string;
 		progress?: number;
 		onopen?: () => void;
-		ondelete?: () => void;
+		actions?: MenuAction[];
 	} = $props();
 
 	function handleKeydown(e: KeyboardEvent) {
@@ -24,12 +25,6 @@
 			e.preventDefault();
 			onopen?.();
 		}
-	}
-
-	function handleDelete(e: MouseEvent) {
-		e.stopPropagation();
-		e.preventDefault();
-		ondelete?.();
 	}
 </script>
 
@@ -43,8 +38,10 @@
 >
 	<div class="cover">
 		<CoverArt {title} {thumbnail} {index} />
-		{#if ondelete}
-			<button type="button" class="menu" onclick={handleDelete} aria-label="Delete"> ⋯ </button>
+		{#if actions?.length}
+			<div class="menu">
+				<ActionMenu {actions} />
+			</div>
 		{/if}
 		{#if progress && progress > 0}
 			<div class="pbar"><i style="width:{Math.min(100, Math.round(progress * 100))}%"></i></div>
@@ -88,31 +85,21 @@
 		top: 8px;
 		right: 8px;
 		z-index: 5;
-		width: 26px;
-		height: 26px;
-		border-radius: 3px;
-		background: color-mix(in srgb, var(--color-text-main) 55%, transparent);
-		color: var(--color-bg-main);
-		border: none;
-		display: grid;
-		place-items: center;
 		opacity: 0;
-		transition:
-			opacity 0.15s,
-			background 0.15s;
-		cursor: pointer;
-		font-family: var(--font-base);
-		font-size: 0.9rem;
-		line-height: 1;
+		transition: opacity 0.15s;
 	}
 
+	/* Stays visible while its menu is open, even after the pointer leaves the card. */
 	.card:hover .menu,
-	.card:focus-visible .menu {
+	.card:focus-within .menu,
+	.menu:has(:global([aria-expanded='true'])) {
 		opacity: 1;
 	}
 
-	.menu:hover {
-		background: var(--color-status-error);
+	@media (hover: none) {
+		.menu {
+			opacity: 1;
+		}
 	}
 
 	.pbar {

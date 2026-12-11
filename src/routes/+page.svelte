@@ -21,6 +21,10 @@
 	import HeroCoverWall from '#lib/ui/HeroCoverWall.svelte';
 	import UrlImportConfirm from '#lib/ui/UrlImportConfirm.svelte';
 	import PageSeo from '#lib/ui/PageSeo.svelte';
+	import RenameDialog from '#lib/ui/RenameDialog.svelte';
+	import type { MenuAction } from '#lib/ui/ActionMenu.svelte';
+	import { downloadFile } from '#lib/utils/download.ts';
+	import { titleFromFileName } from '#lib/utils/format.ts';
 
 	type RecentImport = FileSystemItem & { kind: 'imported'; metadata?: ComicBook };
 	type RecentLink = {
@@ -32,9 +36,9 @@
 		size?: number;
 		thumbnail?: string;
 		updatedAt?: number;
-		canDelete: false;
 	};
 
+	let renaming = $state<RecentImport | null>(null);
 	let addOpen = $state(false);
 	let showCoverWall = $state(false);
 	let pendingImportUrl = $state<string | null>(null);
@@ -101,8 +105,7 @@
 					name: entry.name,
 					size: entry.size,
 					thumbnail: entry.thumbnail,
-					updatedAt: entry.lastModified,
-					canDelete: false
+					updatedAt: entry.lastModified
 				}))
 			: [];
 	}
@@ -218,9 +221,44 @@
 		void resumeLinkedComic(item, linkedFolder);
 	}
 
-	function deleteById(id: string) {
-		const item = recentComics.find((c) => c.id === id);
-		if (item?.kind === 'imported') deleteComic(item);
+	function displayTitle(item: RecentImport): string {
+		return item.metadata?.title ?? titleFromFileName(item.name);
+	}
+
+	async function renameComic(item: RecentImport, title: string) {
+		try {
+			await comicStorage.renameComic(item.id, title);
+			await loadComics();
+		} catch (error) {
+			logger.error('Home', 'Failed to rename comic', error);
+			setError('Failed to rename comic', 'error');
+		} finally {
+			renaming = null;
+		}
+	}
+
+	async function downloadComic(item: RecentImport) {
+		try {
+			const file = await comicStorage.getFile(item.id);
+			if (!file) {
+				setError('This comic’s file is missing from storage.', 'error');
+				return;
+			}
+			downloadFile(file);
+		} catch (error) {
+			logger.error('Home', 'Failed to download comic', error);
+			setError('Failed to download comic', 'error');
+		}
+	}
+
+	function actionsFor(comic: { id: string }): MenuAction[] {
+		const item = recentComics.find((c) => c.id === comic.id);
+		if (item?.kind !== 'imported') return [];
+		return [
+			{ label: 'Rename', onselect: () => (renaming = item) },
+			{ label: 'Download', onselect: () => void downloadComic(item) },
+			{ label: 'Delete', danger: true, onselect: () => void deleteComic(item) }
+		];
 	}
 
 	async function confirmUrlImport() {
@@ -246,7 +284,7 @@
 	const lastReadComic = $derived(
 		lastRead
 			? {
-					title: lastRead.metadata?.title ?? lastRead.name.replace(/\.(cbz|zip|cbr|rar)$/i, ''),
+					title: lastRead.metadata?.title ?? titleFromFileName(lastRead.name),
 					currentPage: lastRead.metadata?.currentPage ?? 0,
 					totalPages: lastRead.metadata?.totalPages ?? 0,
 					updatedAt: lastRead.metadata?.lastRead
@@ -289,7 +327,7 @@
 				</section>
 			{/if}
 			{#if shelfComics.length > 0}
-				<ComicShelf comics={shelfComics} autoOpenFirst onopen={openById} ondelete={deleteById} />
+				<ComicShelf comics={shelfComics} autoOpenFirst onopen={openById} {actionsFor} />
 			{/if}
 		{:else}
 			<section class="home-hero">
@@ -335,6 +373,15 @@
 	onchange={reconnectForResume}
 	oncancel={() => (pendingResume = undefined)}
 />
+
+{#if renaming}
+	{@const target = renaming}
+	<RenameDialog
+		currentTitle={displayTitle(target)}
+		onConfirm={(title) => renameComic(target, title)}
+		onCancel={() => (renaming = null)}
+	/>
+{/if}
 
 {#if pendingImportUrl}
 	<UrlImportConfirm
