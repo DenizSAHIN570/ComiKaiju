@@ -30,6 +30,7 @@
 	import UrlImportConfirm from '#lib/ui/UrlImportConfirm.svelte';
 	import PageSeo from '#lib/ui/PageSeo.svelte';
 	import RenameDialog from '#lib/ui/RenameDialog.svelte';
+	import FolderReconnectDialog from '#lib/ui/FolderReconnectDialog.svelte';
 	import type { MenuAction } from '#lib/ui/ActionMenu.svelte';
 	import { downloadFile } from '#lib/utils/download.ts';
 	import { titleFromFileName } from '#lib/utils/format.ts';
@@ -57,6 +58,7 @@
 	let resumePicker = $state<HTMLInputElement>();
 	let refreshedPreview = $state.raw<{ id: string; index: number; image: string }>();
 	let pendingResume: RecentLink | undefined;
+	let reconnecting = $state<RecentLink | null>(null);
 	const folderName = $derived(linkedFolder?.name ?? null);
 	const recentComics = $derived(
 		[...recentImports, ...recentLinks]
@@ -271,8 +273,7 @@
 		if (item?.kind !== 'linked' || linkedFolder?.id !== item.entry.folderId) return;
 		if (linkedFolder.kind === 'selection' && !linkedFolder.files) {
 			if (directoryService.supportsFolderSelection) {
-				pendingResume = item;
-				resumePicker?.click();
+				reconnecting = item;
 			} else {
 				void goto(resolve('/library'));
 			}
@@ -464,6 +465,20 @@
 	onchange={reconnectForResume}
 	oncancel={() => (pendingResume = undefined)}
 />
+
+{#if reconnecting}
+	{@const target = reconnecting}
+	<FolderReconnectDialog
+		folderName={linkedFolder?.name ?? 'your comics folder'}
+		comicTitle={target.metadata?.title ?? titleFromFileName(target.name)}
+		onConfirm={() => {
+			pendingResume = target;
+			reconnecting = null;
+			resumePicker?.click();
+		}}
+		onCancel={() => (reconnecting = null)}
+	/>
+{/if}
 
 {#if renaming}
 	{@const target = renaming}
