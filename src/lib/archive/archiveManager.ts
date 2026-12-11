@@ -12,6 +12,7 @@ interface ArchiveConnection {
 	controller: AbortController;
 	worker?: Worker;
 	archive?: ArchiveReader;
+	comicInfo?: ArchiveFile;
 }
 
 const WORKER_TIMEOUT_MS = 60_000;
@@ -96,6 +97,9 @@ class ArchiveManager {
 					const path = parent ? parent + '/' + name : name;
 					if (isArchiveFile(item)) {
 						if (imageType(path)) entries.push({ name: path, file: item });
+						if (name.toLowerCase() === 'comicinfo.xml' && (!connection.comicInfo || !parent)) {
+							connection.comicInfo = item;
+						}
 					} else {
 						collectPages(item, path);
 					}
@@ -124,8 +128,20 @@ class ArchiveManager {
 		}
 	}
 
-	async loadPage(page: ComicPage): Promise<void> {
-		if (page.blob) return;
+	async readComicInfo(): Promise<string | undefined> {
+		const connection = this.connection;
+		const entry = connection?.comicInfo;
+		if (!connection || !entry) return;
+		const file = await this.runWorker(
+			connection,
+			() => entry.extract(),
+			'The archive reader did not finish extracting ComicInfo.xml.'
+		);
+		if (file.size <= 1024 * 1024) return file.text();
+	}
+
+	async extractPage(page: ComicPage): Promise<Blob> {
+		if (page.blob) return page.blob;
 		const connection = this.connection;
 		const entry = this.entries.get(page);
 		if (!connection || !entry) {
@@ -138,9 +154,13 @@ class ArchiveManager {
 			'The archive reader did not finish extracting this page.'
 		);
 		connection.controller.signal.throwIfAborted();
-		page.blob = new Blob([file], {
+		return new Blob([file], {
 			type: imageType(page.filename) ?? 'image/jpeg'
 		});
+	}
+
+	async loadPage(page: ComicPage): Promise<void> {
+		page.blob = await this.extractPage(page);
 	}
 
 	async isSupported(file: File): Promise<boolean> {

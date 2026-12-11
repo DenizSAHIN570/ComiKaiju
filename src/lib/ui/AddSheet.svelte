@@ -90,7 +90,7 @@
 		color: var(--color-text-secondary);
 		cursor: pointer;
 		font-family: var(--font-base);
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 	}
 
 	.close:hover {

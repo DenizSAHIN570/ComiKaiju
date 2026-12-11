@@ -2,7 +2,15 @@
 	import { onMount } from 'svelte';
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
 	import { clearError, setComic, setLoading, setError } from '#lib/store/session.ts';
-	import { handleUrlImport, isHttpUrl, openImportedComic } from '#lib/services/comicProcessor.ts';
+	import ArchiveManager from '#lib/archive/archiveManager.ts';
+	import {
+		createReadingPreview,
+		handleUrlImport,
+		isHttpUrl,
+		openImportedComic,
+		READING_PREVIEW_VERSION,
+		type CoverSource
+	} from '#lib/services/comicProcessor.ts';
 	import { logger } from '#lib/services/logger.ts';
 	import { directoryService, type LinkedFolder } from '#lib/services/directoryService.ts';
 	import { calculateHash } from '#lib/utils/hash.ts';
@@ -35,6 +43,7 @@
 		name: string;
 		size?: number;
 		thumbnail?: string;
+		thumbnailVersion?: number;
 		updatedAt?: number;
 	};
 
@@ -46,6 +55,7 @@
 	let recentLinks = $state.raw<RecentLink[]>([]);
 	let linkedFolder = $state.raw<LinkedFolder | null>(null);
 	let resumePicker = $state<HTMLInputElement>();
+	let refreshedPreview = $state.raw<{ id: string; index: number; image: string }>();
 	let pendingResume: RecentLink | undefined;
 	const folderName = $derived(linkedFolder?.name ?? null);
 	const recentComics = $derived(
@@ -105,9 +115,60 @@
 					name: entry.name,
 					size: entry.size,
 					thumbnail: entry.thumbnail,
+					thumbnailVersion: entry.thumbnailVersion,
 					updatedAt: entry.lastModified
 				}))
 			: [];
+	}
+
+	async function readPreviewPage(
+		item: RecentImport | RecentLink,
+		folder: LinkedFolder | null,
+		index: number,
+		signal: AbortSignal
+	) {
+		let file: File | null;
+		if (item.kind === 'imported') {
+			const cached = await comicStorage.getPageBlob(item.id, index);
+			if (cached) return cached;
+			file = await comicStorage.getFile(item.id);
+		} else {
+			if (!folder || folder.id !== item.entry.folderId) return;
+			if (folder.kind === 'persistent' && !(await directoryService.hasPermission(folder.handle)))
+				return;
+			file = await directoryService.getComicFile(folder, item.entry.path);
+			if (!file || item.id !== 'local:' + (await calculateHash(file))) return;
+		}
+		if (!file || signal.aborted) return;
+
+		const archive = new ArchiveManager();
+		const cancel = () => archive.cleanup();
+		signal.addEventListener('abort', cancel, { once: true });
+		try {
+			const pages = await archive.openArchive(file);
+			if (pages[index]) return await archive.extractPage(pages[index]);
+		} finally {
+			signal.removeEventListener('abort', cancel);
+			archive.cleanup();
+		}
+	}
+
+	async function refreshReadingPreview(
+		item: RecentImport | RecentLink,
+		folder: LinkedFolder | null,
+		index: number,
+		signal: AbortSignal
+	) {
+		try {
+			const blob = await readPreviewPage(item, folder, index, signal);
+			if (!blob || signal.aborted) return;
+			const image = await createReadingPreview(blob);
+			if (signal.aborted) return;
+			refreshedPreview = { id: item.id, index, image };
+			await comicStorage.saveProgressThumbnail(item.id, index, image, READING_PREVIEW_VERSION);
+		} catch (error) {
+			if (!signal.aborted) logger.warn('Home', 'Could not refresh the reading preview', error);
+		}
 	}
 
 	async function openLinkedFolder() {
@@ -149,15 +210,14 @@
 			if (item.metadata.id !== 'local:' + hash) {
 				throw new Error('This file has changed. Open it from Library to start reading it.');
 			}
-			await comicStorage.updateLastAccessed(item.id, {
-				linkedSource: {
-					folderId: folder.id,
-					path: item.entry.path,
-					size: file.size,
-					lastModified: file.lastModified
-				}
-			});
-			setComic(item.metadata, file);
+			const linkedSource = {
+				folderId: folder.id,
+				path: item.entry.path,
+				size: file.size,
+				lastModified: file.lastModified
+			};
+			await comicStorage.updateLastAccessed(item.id, { linkedSource });
+			setComic({ ...item.metadata, filename: item.entry.name, linkedSource }, file);
 			await goto(resolve('/reader'), { state: { readerReturnHome: true } });
 		} catch (error) {
 			logger.warn('Home', 'Failed to resume linked comic', error);
@@ -277,8 +337,21 @@
 
 	const lastRead = $derived(recentComics.find((item) => item.metadata?.lastRead));
 
+	function coverSource(comic: RecentImport | RecentLink): CoverSource {
+		return comic.kind === 'imported'
+			? { kind: 'imported', id: comic.id }
+			: {
+					kind: 'linked',
+					folderId: comic.entry.folderId,
+					path: comic.entry.path,
+					contentHash: comic.id.slice('local:'.length)
+				};
+	}
+
 	const shelfComics = $derived(
-		lastRead ? recentComics.filter((c) => c.id !== lastRead.id) : recentComics
+		recentComics
+			.filter((comic) => comic.id !== lastRead?.id)
+			.map((comic) => ({ ...comic, coverSource: coverSource(comic) }))
 	);
 
 	const lastReadComic = $derived(
@@ -295,10 +368,28 @@
 	);
 
 	const lastReadPageImage = $derived(
-		lastRead?.metadata?.lastReadThumbnail ??
-			lastRead?.metadata?.coverThumbnail ??
-			lastRead?.thumbnail
+		refreshedPreview &&
+			refreshedPreview.id === lastRead?.id &&
+			refreshedPreview.index === lastRead.metadata?.currentPage
+			? refreshedPreview.image
+			: (lastRead?.metadata?.lastReadThumbnail ??
+					lastRead?.thumbnail ??
+					lastRead?.metadata?.coverThumbnail)
 	);
+
+	$effect(() => {
+		const book = lastRead;
+		const metadata = book?.metadata;
+		if (
+			!book ||
+			!metadata ||
+			(metadata.lastReadThumbnail && metadata.lastReadThumbnailVersion === READING_PREVIEW_VERSION)
+		)
+			return;
+		const controller = new AbortController();
+		void refreshReadingPreview(book, linkedFolder, metadata.currentPage, controller.signal);
+		return () => controller.abort();
+	});
 </script>
 
 <PageSeo path="/" />

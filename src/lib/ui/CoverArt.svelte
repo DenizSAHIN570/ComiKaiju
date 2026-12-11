@@ -1,5 +1,61 @@
 <script lang="ts">
-	let { title, thumbnail, index }: { title: string; thumbnail?: string; index?: number } = $props();
+	import {
+		COVER_THUMBNAIL_VERSION,
+		refreshCover,
+		type CoverSource
+	} from '#lib/services/comicProcessor.ts';
+	import { logger } from '#lib/services/logger.ts';
+
+	let {
+		title,
+		thumbnail,
+		thumbnailVersion,
+		coverSource,
+		index
+	}: {
+		title: string;
+		thumbnail?: string;
+		thumbnailVersion?: number;
+		coverSource?: CoverSource;
+		index?: number;
+	} = $props();
+
+	let artwork = $state<HTMLDivElement>();
+	let refreshed = $state.raw<{ source: CoverSource; thumbnail: string }>();
+	const image = $derived(
+		refreshed?.source === coverSource ? (refreshed?.thumbnail ?? thumbnail) : thumbnail
+	);
+
+	$effect(() => {
+		const source = coverSource;
+		if (!artwork || !source || (thumbnail && thumbnailVersion === COVER_THUMBNAIL_VERSION)) return;
+		if (refreshed?.source === source) return;
+
+		const controller = new AbortController();
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (!entries.some((entry) => entry.isIntersecting)) return;
+				observer.disconnect();
+				void refreshCover(source, controller.signal).then(
+					(result) => {
+						if (result && !controller.signal.aborted) {
+							refreshed = { source, thumbnail: result };
+						}
+					},
+					(error) => {
+						if (!controller.signal.aborted)
+							logger.warn('CoverArt', 'Could not refresh cover', error);
+					}
+				);
+			},
+			{ rootMargin: '120px' }
+		);
+		observer.observe(artwork);
+		return () => {
+			observer.disconnect();
+			controller.abort();
+		};
+	});
 
 	// Deterministic hue from title (placeholder art only — content, not chrome)
 	const hue = $derived([...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
@@ -11,19 +67,32 @@
 	const coverStyle = $derived(`--bg:${bg};--band:${band};--text:${text}`);
 </script>
 
-{#if thumbnail}
-	<img src={thumbnail} alt={title} style="width:100%;height:100%;object-fit:cover" />
-{:else}
-	<div class="cover" style={coverStyle}>
-		<div class="band"></div>
-		<div class="title">{title}</div>
-		{#if idx}
-			<div class="index">{idx}</div>
-		{/if}
-	</div>
-{/if}
+<div class="artwork" bind:this={artwork}>
+	{#if image}
+		<img src={image} alt={title} loading="lazy" decoding="async" />
+	{:else}
+		<div class="cover" style={coverStyle}>
+			<div class="band"></div>
+			<div class="title">{title}</div>
+			{#if idx}
+				<div class="index">{idx}</div>
+			{/if}
+		</div>
+	{/if}
+</div>
 
 <style>
+	.artwork {
+		position: absolute;
+		inset: 0;
+	}
+
+	img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
 	.cover {
 		position: absolute;
 		inset: 0;
@@ -61,7 +130,7 @@
 		left: 14px;
 		top: 12px;
 		font-family: var(--font-base);
-		font-size: 0.58rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.1em;
 		color: var(--text);
 		opacity: 0.85;

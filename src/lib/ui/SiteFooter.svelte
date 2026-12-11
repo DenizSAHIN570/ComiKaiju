@@ -23,16 +23,16 @@
 		padding: 26px 30px 20px;
 		border-top: 1px solid var(--color-border);
 		text-align: center;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.cp {
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 	}
 
 	nav {
 		margin-bottom: 10px;
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 	}
 
 	nav a {
@@ -42,8 +42,7 @@
 
 	.pw {
 		margin-top: 6px;
-		font-size: 0.72rem;
-		opacity: 0.8;
+		font-size: var(--font-size-caption);
 	}
 
 	.pw a {

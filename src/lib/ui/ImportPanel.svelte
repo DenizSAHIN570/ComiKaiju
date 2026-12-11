@@ -317,7 +317,7 @@
 
 	.drop .p {
 		display: block;
-		font-size: 0.78rem;
+		font-size: var(--font-size-small);
 		color: var(--color-text-secondary);
 		margin-top: 2px;
 		font-family: var(--font-base);
@@ -331,7 +331,7 @@
 		border-radius: var(--radius);
 		padding: 11px 18px;
 		font-weight: 700;
-		font-size: 0.84rem;
+		font-size: var(--font-size-small);
 		cursor: pointer;
 		font-family: var(--font-base);
 	}
@@ -355,10 +355,10 @@
 		flex: 1;
 		min-width: 0;
 		font-family: var(--font-base);
-		font-size: 0.6rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		white-space: nowrap;
 	}
 
@@ -370,7 +370,7 @@
 		border-radius: var(--radius);
 		color: var(--color-text-main);
 		padding: 9px 11px;
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 		font-family: var(--font-base);
 	}
 
@@ -378,7 +378,7 @@
 	.progress {
 		margin: 0;
 		padding: 0 18px 14px;
-		font-size: 0.76rem;
+		font-size: var(--font-size-caption);
 		color: var(--color-status-error);
 		font-family: var(--font-base);
 	}
@@ -392,7 +392,7 @@
 		background: transparent;
 		border: none;
 		color: var(--color-text-secondary);
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 		font-family: var(--font-base);
 		letter-spacing: 0.03em;
 		text-decoration: underline;
@@ -408,8 +408,8 @@
 
 	.note {
 		margin: 4px 0 0;
-		font-size: 0.7rem;
-		color: var(--color-text-muted);
+		font-size: var(--font-size-caption);
+		color: var(--color-text-secondary);
 		font-family: var(--font-base);
 		text-align: center;
 	}

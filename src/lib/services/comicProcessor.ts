@@ -12,7 +12,20 @@ import {
 } from '#lib/store/session.ts';
 import { logger } from './logger.js';
 import { titleFromFileName } from '#lib/utils/format.ts';
-import type { ComicBook, FileSystemItem } from '../../types/comic.js';
+import { calculateHash } from '#lib/utils/hash.ts';
+import {
+	getNextLinkedIssue,
+	getReaderIssue,
+	isLinkedSibling,
+	parseSeriesMetadata
+} from '#lib/reader/readerSeries.ts';
+import { directoryService } from './directoryService.js';
+import type {
+	ComicBook,
+	ComicSeriesMetadata,
+	FileSystemItem,
+	LinkedComic
+} from '../../types/comic.js';
 
 type ArchiveType = 'zip' | 'rar';
 type RefreshLibrary = () => Promise<void> | void;
@@ -67,8 +80,10 @@ export function deriveDownloadFilename(
 
 export async function createThumbnail(
 	blob: Blob,
-	maxWidth = 200,
-	maxHeight = 300
+	maxWidth: number,
+	maxHeight: number,
+	quality: number,
+	fit: 'contain' | 'cover' = 'contain'
 ): Promise<string> {
 	const img = new Image();
 	const url = URL.createObjectURL(blob);
@@ -76,17 +91,50 @@ export async function createThumbnail(
 		img.src = url;
 		await img.decode();
 
+		const { naturalWidth, naturalHeight } = img;
+		const aspectRatio = maxWidth / maxHeight;
+		const width =
+			fit === 'cover' ? Math.min(naturalWidth, naturalHeight * aspectRatio) : naturalWidth;
+		const height =
+			fit === 'cover' ? Math.min(naturalHeight, naturalWidth / aspectRatio) : naturalHeight;
+		const scale = Math.min(1, maxWidth / width, maxHeight / height);
 		const canvas = document.createElement('canvas');
-		const scale = Math.min(1, maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
-		canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-		canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+		canvas.width = Math.max(1, Math.round(width * scale));
+		canvas.height = Math.max(1, Math.round(height * scale));
 
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error('Failed to get canvas context');
-		ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-		return canvas.toDataURL('image/jpeg', 0.7);
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(
+			img,
+			(naturalWidth - width) / 2,
+			(naturalHeight - height) / 2,
+			width,
+			height,
+			0,
+			0,
+			canvas.width,
+			canvas.height
+		);
+		return canvas.toDataURL('image/jpeg', quality);
 	} finally {
 		URL.revokeObjectURL(url);
+	}
+}
+
+export const COVER_THUMBNAIL_VERSION = 1;
+export const READING_PREVIEW_VERSION = 1;
+
+export function createReadingPreview(blob: Blob): Promise<string> {
+	return createThumbnail(blob, 2048, 3072, 0.86);
+}
+
+export async function readSeriesMetadata(archive: ArchiveManager) {
+	try {
+		return parseSeriesMetadata(await archive.readComicInfo());
+	} catch (error) {
+		logger.warn('ComicProcessor', 'Could not read ComicInfo.xml', error);
+		return undefined;
 	}
 }
 
@@ -103,16 +151,18 @@ export async function inspectComic(file: File, addThumbnail: boolean, signal?: A
 			try {
 				const first = pages[0];
 				await archiveManager.loadPage(first);
-				if (first.blob) thumbnail = await createThumbnail(first.blob);
+				if (first.blob) thumbnail = await createThumbnail(first.blob, 960, 1440, 0.88, 'cover');
 			} catch (error) {
 				logger.warn('ComicProcessor', 'Could not read the cover thumbnail', error);
 			}
 		}
 
+		const seriesMetadata = await readSeriesMetadata(archiveManager);
 		signal?.throwIfAborted();
 		return {
 			pages: pages.map(({ filename, index }) => ({ filename, index })),
-			thumbnail
+			thumbnail,
+			seriesMetadata
 		};
 	} finally {
 		signal?.removeEventListener('abort', close);
@@ -120,11 +170,152 @@ export async function inspectComic(file: File, addThumbnail: boolean, signal?: A
 	}
 }
 
-function initialMetadata(
-	item: FileSystemItem,
-	pages: ComicBook['pages'],
-	thumbnail = item.thumbnail
-): ComicBook {
+export type CoverSource =
+	| { kind: 'imported'; id: string }
+	| { kind: 'linked'; folderId: string; path: string; contentHash: string };
+
+// Limit archive extraction when many legacy covers enter the viewport together.
+let coverQueue = Promise.resolve();
+
+export function refreshCover(source: CoverSource, signal: AbortSignal) {
+	const request = coverQueue.then(async () => {
+		signal.throwIfAborted();
+		if (source.kind === 'imported') {
+			const item = await comicStorage.getItem(source.id);
+			if (item?.thumbnailVersion === COVER_THUMBNAIL_VERSION && item.thumbnail) {
+				return item.thumbnail;
+			}
+			const file = await comicStorage.getFile(source.id);
+			if (!file) return;
+			const { thumbnail } = await inspectComic(file, true, signal);
+			if (thumbnail)
+				await comicStorage.saveImportedCover(source.id, thumbnail, COVER_THUMBNAIL_VERSION);
+			return thumbnail;
+		}
+
+		const folder = await directoryService.getFolder();
+		if (folder?.id !== source.folderId) return;
+		if (folder.kind === 'persistent' && !(await directoryService.hasPermission(folder.handle)))
+			return;
+		const entry = await comicStorage.getLinkedComic(source.folderId, source.path);
+		if (!entry || signal.aborted) return;
+		const file = await directoryService.getComicFile(folder, source.path);
+		if (!file) return;
+		if (
+			entry.thumbnail &&
+			entry.thumbnailVersion === COVER_THUMBNAIL_VERSION &&
+			entry.size === file.size &&
+			entry.lastModified === file.lastModified
+		) {
+			return entry.thumbnail;
+		}
+		if (signal.aborted || (await calculateHash(file)) !== source.contentHash) return;
+
+		const { thumbnail, pages, seriesMetadata } = await inspectComic(file, true, signal);
+		if (thumbnail) {
+			await comicStorage.saveLinkedComic(entry, {
+				...entry,
+				size: file.size,
+				lastModified: file.lastModified,
+				thumbnail,
+				thumbnailVersion: COVER_THUMBNAIL_VERSION,
+				totalPages: pages.length,
+				seriesMetadata
+			});
+		}
+		return thumbnail;
+	});
+	coverQueue = request.then(
+		() => undefined,
+		() => undefined
+	);
+	return request;
+}
+
+export async function findNextLinkedComic(
+	comic: ComicBook,
+	metadata: ComicSeriesMetadata | null | undefined,
+	signal: AbortSignal
+) {
+	const source = comic.linkedSource;
+	if (!source || !getReaderIssue(comic.filename, metadata)) return;
+	const folder = await directoryService.getFolder();
+	if (folder?.id !== source.folderId) return;
+	const catalog = await comicStorage.getLinkedComics(source.folderId);
+	const siblings: LinkedComic[] = [];
+
+	// Read one archive at a time and reuse indexed ComicInfo for unchanged files.
+	for (const entry of catalog) {
+		signal.throwIfAborted();
+		if (!isLinkedSibling(source, entry)) continue;
+		try {
+			const file = await directoryService.getComicFile(folder, entry.path);
+			signal.throwIfAborted();
+			if (!file) continue;
+
+			const unchanged = entry.size === file.size && entry.lastModified === file.lastModified;
+			if (unchanged && entry.seriesMetadata !== undefined) {
+				siblings.push(entry);
+				continue;
+			}
+
+			const { pages, seriesMetadata } = await inspectComic(file, false, signal);
+			const updated = {
+				...entry,
+				size: file.size,
+				lastModified: file.lastModified,
+				thumbnail: unchanged ? entry.thumbnail : undefined,
+				thumbnailVersion: unchanged ? entry.thumbnailVersion : undefined,
+				totalPages: pages.length,
+				seriesMetadata
+			};
+			siblings.push(updated);
+			if (seriesMetadata !== undefined) await comicStorage.saveLinkedComic(entry, updated);
+		} catch (error) {
+			signal.throwIfAborted();
+			logger.warn('ComicProcessor', 'Could not inspect a linked issue', error);
+		}
+	}
+	return getNextLinkedIssue(source, siblings, metadata);
+}
+
+export async function prepareLinkedComic(source: File, entry: LinkedComic, cachedCover = entry) {
+	const contentHash = await calculateHash(source);
+	// Identical bytes can resume after a rename. Changed files have their own reading progress.
+	const id = 'local:' + contentHash;
+	const title = titleFromFileName(entry.name);
+	const linkedSource = {
+		folderId: entry.folderId,
+		path: entry.path,
+		size: source.size,
+		lastModified: source.lastModified
+	};
+	let comic = await comicStorage.getComicMetadata(id);
+	if (!comic?.pages?.length) {
+		const cover =
+			cachedCover.size === source.size &&
+			cachedCover.lastModified === source.lastModified &&
+			cachedCover.thumbnailVersion === COVER_THUMBNAIL_VERSION
+				? cachedCover.thumbnail
+				: undefined;
+		const { pages, thumbnail } = await inspectComic(source, !cover);
+		comic = await comicStorage.getOrCreateComicMetadata({
+			id,
+			title,
+			filename: entry.name,
+			contentHash,
+			linkedSource,
+			pages,
+			currentPage: 0,
+			totalPages: pages.length,
+			coverThumbnail: cover ?? thumbnail
+		});
+	}
+	await comicStorage.updateLastAccessed(id, { linkedSource });
+	return { ...comic, filename: entry.name, title, contentHash, linkedSource };
+}
+
+function initialMetadata(item: FileSystemItem, pages: ComicBook['pages']): ComicBook {
 	return {
 		id: item.id,
 		contentHash: item.contentHash,
@@ -132,8 +323,7 @@ function initialMetadata(
 		filename: item.name,
 		pages,
 		currentPage: 0,
-		totalPages: pages.length,
-		coverThumbnail: thumbnail
+		totalPages: pages.length
 	};
 }
 
@@ -147,20 +337,36 @@ async function importFile(file: File) {
 	}
 
 	const { pages, thumbnail } = await inspectComic(file, !existingItem);
-	const item = existingItem ?? (await comicStorage.saveFile(file, { thumbnail }));
-	const comic = await comicStorage.getOrCreateComicMetadata(
-		initialMetadata(item, pages, thumbnail ?? item.thumbnail)
-	);
+	const item =
+		existingItem ??
+		(await comicStorage.saveFile(file, {
+			thumbnail,
+			thumbnailVersion: thumbnail ? COVER_THUMBNAIL_VERSION : undefined
+		}));
+	const comic = await comicStorage.getOrCreateComicMetadata(initialMetadata(item, pages));
 	return { comic, existing: Boolean(existingItem) };
 }
 
-async function openComic(comic: ComicBook, file: File) {
-	await comicStorage.updateLastAccessed(comic.id);
-	setComic(comic, file);
-	await goto(resolve('/reader'));
+interface ReaderOpenOptions {
+	pageIndex?: number;
+	returnToBookmarks?: boolean;
 }
 
-export async function openImportedComic(item: FileSystemItem): Promise<void> {
+export async function openReader(comic: ComicBook, file: File, options?: ReaderOpenOptions) {
+	await comicStorage.updateLastAccessed(comic.id);
+	setComic(
+		options?.pageIndex === undefined ? comic : { ...comic, currentPage: options.pageIndex },
+		file
+	);
+	await goto(resolve('/reader'), {
+		state: { readerReturnToBookmarks: options?.returnToBookmarks }
+	});
+}
+
+export async function openImportedComic(
+	item: FileSystemItem,
+	options?: ReaderOpenOptions
+): Promise<void> {
 	const file = await comicStorage.getFile(item.id);
 	if (!file) throw new Error('Comic data was not found in storage.');
 
@@ -170,13 +376,13 @@ export async function openImportedComic(item: FileSystemItem): Promise<void> {
 		comic = await comicStorage.getOrCreateComicMetadata(initialMetadata(item, pages));
 	}
 
-	await openComic(comic, file);
+	await openReader(comic, file, options);
 }
 
 async function importAndOpen(file: File, refreshLibrary: RefreshLibrary) {
 	const { comic } = await importFile(file);
 	await refreshLibrary();
-	await openComic(comic, file);
+	await openReader(comic, file);
 }
 
 async function runImport(message: string, work: () => Promise<void>) {

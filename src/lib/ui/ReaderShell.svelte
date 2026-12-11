@@ -1,13 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { currentPageIndex, viewSettings } from '../store/session.js';
-	import { readerSettings, type FitMode, type ReadingMode } from '#lib/reader/readerSettings.ts';
+	import {
+		readerSettings,
+		type FitMode,
+		type ReadingDirection,
+		type ReadingMode
+	} from '#lib/reader/readerSettings.ts';
 	import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
 	import type { ComicBook } from '../../types/comic.js';
 	import FilterButton from './FilterButton.svelte';
 	import FilterEditor from './FilterEditor.svelte';
 	import CanvasViewer from './CanvasViewer.svelte';
 	import ScrollViewer from './ScrollViewer.svelte';
+	import ReaderPages from './ReaderPages.svelte';
 	import { premadeFilters, customFilterStore } from '#lib/store/filterStore.ts';
 	import type { FilterConfig } from '#lib/store/filterStore.ts';
 	import { configValidator } from '#lib/services/configValidator.ts';
@@ -18,21 +24,29 @@
 	const MIN_ZOOM = 0.01;
 
 	export let comic: ComicBook;
+	export let nextIssueLabel: string | undefined;
+	export let openingNextIssue: boolean;
+	export let nextIssueError: string;
+	export let onOpenNextIssue: () => void;
 	export let onExtractPage: (index: number) => Promise<Blob>;
+	export let onLoadThumbnail: (index: number) => Promise<string>;
 	export let onExit: (() => Promise<void> | void) | undefined = undefined;
 
 	let isExiting = false;
 	let isUiVisible = true;
 	let viewOptionsOpen = false;
+	let pagesOpen = false;
+	let alignmentError = '';
 	let toolbar: HTMLElement;
 	let viewToggle: HTMLButtonElement;
 	let canvasViewerRef: CanvasViewer;
 	let scrollViewerRef: ScrollViewer;
 
 	$: pageLayout = $viewSettings.readingMode === 'vertical' ? 'single' : $viewSettings.pageLayout;
-	$: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout);
-	$: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1);
-	$: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1);
+	$: alignment = $viewSettings.spreadAlignment;
+	$: visible = getPageRange($currentPageIndex, comic.totalPages, pageLayout, alignment);
+	$: previousPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, -1, alignment);
+	$: nextPage = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, 1, alignment);
 
 	// Active numeric filter config for this comic (null = no filter)
 	let customFilterConfig: FilterConfig | null = null;
@@ -206,8 +220,6 @@
 		canvasViewerRef?.triggerFitApply();
 	}
 
-	// Route reader controls through readerSettings so changes persist and stay
-	// in sync with the Settings page (readerSettings applies to viewSettings).
 	const fitOptions: { value: FitMode; label: string }[] = [
 		{ value: 'fit-width', label: 'Fit width' },
 		{ value: 'fit-height', label: 'Fit height' },
@@ -221,6 +233,10 @@
 		{ value: 'horizontal', label: 'Pages' },
 		{ value: 'vertical', label: 'Scroll' }
 	];
+	const directionOptions: { value: ReadingDirection; label: string }[] = [
+		{ value: 'ltr', label: 'Left to right' },
+		{ value: 'rtl', label: 'Right to left' }
+	];
 
 	// Picking the fit that is already active re-applies it (replaces the old
 	// separate "apply fit" button) — useful after zooming or panning.
@@ -229,12 +245,16 @@
 		else readerSettings.update({ fitMode });
 	}
 
-	function selectLayout(pageLayout: PageLayout) {
-		readerSettings.update({ pageLayout });
-	}
-
-	function selectMode(readingMode: ReadingMode) {
-		readerSettings.update({ readingMode });
+	async function toggleAlignment() {
+		const spreadAlignment = alignment === 'paired' ? 'cover-alone' : 'paired';
+		viewSettings.update((s) => ({ ...s, spreadAlignment }));
+		alignmentError = '';
+		try {
+			await comicStorage.saveSetting('readerAlignment:' + comic.contentHash, spreadAlignment);
+		} catch (error) {
+			logger.warn('Reader', 'Could not save spread alignment', error);
+			alignmentError = 'Could not save spread alignment.';
+		}
 	}
 
 	onMount(() => {
@@ -335,6 +355,24 @@
 		</nav>
 
 		<div class="bar-end" class:expanded={viewOptionsOpen}>
+			{#if comic.contentHash}
+				<button
+					type="button"
+					class="menu-toggle"
+					on:click={() => {
+						viewOptionsOpen = false;
+						pagesOpen = true;
+					}}
+					aria-label="Pages and bookmarks"
+					aria-haspopup="dialog"
+					title="Pages and bookmarks"
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="3" y="5" width="18" height="14" rx="2" />
+						<path d="M9 5v14m6-14v14" />
+					</svg>
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="menu-toggle"
@@ -406,7 +444,35 @@
 								type="button"
 								class="bar-text option"
 								aria-pressed={$viewSettings.pageLayout === option.value}
-								on:click={() => selectLayout(option.value)}
+								on:click={() => readerSettings.update({ pageLayout: option.value })}
+							>
+								{option.label}
+							</button>
+						{/each}
+					</div>
+
+					{#if pageLayout === 'double'}
+						<div class="option-group">
+							<button
+								type="button"
+								class="bar-text option"
+								aria-pressed={alignment === 'cover-alone'}
+								on:click={toggleAlignment}
+							>
+								Cover on its own
+							</button>
+							{#if alignmentError}<span role="alert">{alignmentError}</span>{/if}
+						</div>
+					{/if}
+
+					<div class="option-group" role="group" aria-labelledby="reader-direction-label">
+						<span class="group-label" id="reader-direction-label">Direction</span>
+						{#each directionOptions as option (option.value)}
+							<button
+								type="button"
+								class="bar-text option"
+								aria-pressed={$viewSettings.readingDirection === option.value}
+								on:click={() => readerSettings.update({ readingDirection: option.value })}
 							>
 								{option.label}
 							</button>
@@ -421,7 +487,7 @@
 							type="button"
 							class="bar-text option"
 							aria-pressed={$viewSettings.readingMode === option.value}
-							on:click={() => selectMode(option.value)}
+							on:click={() => readerSettings.update({ readingMode: option.value })}
 						>
 							{option.label}
 						</button>
@@ -453,6 +519,33 @@
 			{customFilterConfig}
 		/>
 	{/if}
+
+	{#if nextIssueLabel && visible.last === comic.totalPages - 1}
+		<aside class="next-issue" aria-label="Next issue">
+			<button
+				type="button"
+				class="btn btn-primary"
+				on:click={onOpenNextIssue}
+				aria-disabled={openingNextIssue}
+			>
+				{openingNextIssue ? 'Opening…' : `Next issue · ${nextIssueLabel}`}
+			</button>
+			{#if nextIssueError}<span role="alert">{nextIssueError}</span>{/if}
+		</aside>
+	{/if}
+
+	{#if pagesOpen && comic.contentHash}
+		<ReaderPages
+			archiveHash={comic.contentHash}
+			comicTitle={comic.title}
+			totalPages={comic.totalPages}
+			currentPage={$currentPageIndex}
+			{visible}
+			{onLoadThumbnail}
+			onJump={goToPage}
+			onClose={() => (pagesOpen = false)}
+		/>
+	{/if}
 </div>
 
 <style>
@@ -466,9 +559,32 @@
 		overflow: hidden;
 	}
 
-	/* Reader bar: same vocabulary as the app masthead (AppBar) — small tracked
-	   uppercase text controls and a hairline rule; text in the theme accent, with
-	   inactive options dimmed and the active one underlined. */
+	.next-issue {
+		position: absolute;
+		z-index: 6;
+		right: max(1.5rem, env(safe-area-inset-right));
+		bottom: calc(5.75rem + env(safe-area-inset-bottom));
+		display: grid;
+		justify-items: end;
+		gap: 0.4rem;
+		max-width: min(30rem, calc(100% - 3rem));
+	}
+
+	.next-issue button {
+		min-height: 3.5rem;
+		padding: 0.75rem 1.4rem;
+		font-size: 1.05rem;
+		text-align: center;
+		box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 28%);
+	}
+
+	.next-issue span {
+		padding: 0.4rem 0.65rem;
+		border-radius: var(--radius);
+		background: var(--color-bg-surface);
+	}
+
+	/* The reader bar shares the masthead's tracked text and active underline. */
 	.reader-bar {
 		/* One knob for the whole bar and its View panel. */
 		--bar-scale: 1.25;
@@ -515,11 +631,11 @@
 		background: transparent;
 		border: none;
 		border-radius: var(--radius);
-		color: var(--color-primary);
-		opacity: 0.7;
+		color: var(--color-text-main);
 		font: inherit;
-		font-size: calc(var(--bar-scale) * 0.8125rem);
-		letter-spacing: 0.12em;
+		font-size: calc(var(--bar-scale) * var(--font-size-small));
+		font-weight: 650;
+		letter-spacing: 0.065em;
 		text-transform: uppercase;
 		white-space: nowrap;
 		cursor: pointer;
@@ -527,7 +643,7 @@
 	}
 
 	.bar-text:hover:not(:disabled) {
-		opacity: 1;
+		color: var(--color-primary-hover);
 	}
 
 	.bar-text:disabled {
@@ -536,10 +652,6 @@
 	}
 
 	/* Active option: masthead's active-link underline. */
-	.bar-text[aria-pressed='true'] {
-		opacity: 1;
-	}
-
 	.bar-text[aria-pressed='true']::after {
 		content: '';
 		position: absolute;
@@ -638,8 +750,7 @@
 
 	.pager-total {
 		font-size: calc(var(--bar-scale) * 0.9375rem);
-		color: var(--color-primary);
-		opacity: 0.7;
+		color: var(--color-text-secondary);
 	}
 
 	/* Burger toggle for the View panel; becomes an X while the panel is open. */
@@ -648,6 +759,7 @@
 		align-items: center;
 		justify-content: center;
 		width: calc(var(--bar-scale) * 40px);
+		flex: none;
 		height: calc(var(--bar-scale) * 40px);
 		padding: 0;
 		background: transparent;
@@ -687,6 +799,8 @@
 		top: calc(100% + calc(var(--bar-scale) * 0.5rem) + 1px);
 		right: 0;
 		width: min(calc(var(--bar-scale) * 25rem), calc(100vw - calc(var(--bar-scale) * 2rem)));
+		max-height: calc(100dvh - 5rem);
+		overflow-y: auto;
 		flex-direction: column;
 		padding: calc(var(--bar-scale) * 0.5rem) calc(var(--bar-scale) * 1rem)
 			calc(var(--bar-scale) * 0.75rem);
@@ -703,6 +817,7 @@
 		display: flex;
 		align-items: center;
 		gap: calc(var(--bar-scale) * 0.75rem);
+		flex-wrap: wrap;
 		padding: calc(var(--bar-scale) * 0.25rem) 0;
 	}
 
@@ -712,9 +827,8 @@
 
 	.group-label {
 		flex: 0 0 calc(var(--bar-scale) * 4.5rem);
-		font-size: calc(var(--bar-scale) * 0.8125rem);
-		color: var(--color-primary);
-		opacity: 0.55;
+		font-size: calc(var(--bar-scale) * var(--font-size-small));
+		color: var(--color-text-secondary);
 	}
 
 	.step {
@@ -731,9 +845,8 @@
 
 	.view-tip {
 		margin: calc(var(--bar-scale) * 0.5rem) 0 0;
-		font-size: calc(var(--bar-scale) * 0.875rem);
-		color: var(--color-primary);
-		opacity: 0.7;
+		font-size: calc(var(--bar-scale) * var(--font-size-small));
+		color: var(--color-text-secondary);
 	}
 
 	.visually-hidden {
@@ -757,10 +870,33 @@
 	@media (max-width: 560px) {
 		.reader-bar {
 			--bar-scale: 1.1;
+			grid-template-columns: minmax(0, 1fr) auto auto;
+			gap: 0.25rem;
+			padding-inline: max(0.375rem, env(safe-area-inset-left))
+				max(0.375rem, env(safe-area-inset-right));
 		}
 
 		.title {
 			display: none;
+		}
+
+		.pager-count {
+			min-width: 0;
+		}
+	}
+
+	@media (max-width: 360px) {
+		.reader-bar {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.bar-end {
+			grid-area: 1 / 2;
+		}
+
+		.pager {
+			grid-column: 1 / -1;
+			justify-self: center;
 		}
 	}
 

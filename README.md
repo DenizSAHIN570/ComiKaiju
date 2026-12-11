@@ -20,6 +20,8 @@ This application does not host or distribute any comic book files. Users are sol
 
 ## Features
 
+See the [full feature list](docs/features.md).
+
 - **Client-Side Archive Processing**: Extracts `.cbz`, `.zip`, `.cbr`, and `.rar` files directly in the browser.
 - **Offline Library**: Stores comic files, metadata, and reading progress in IndexedDB for offline access.
 - **Linked Folders**: Browse and search existing collections, including nested folders, with archives read directly from the selected folder.

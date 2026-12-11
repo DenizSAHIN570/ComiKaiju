@@ -7,7 +7,12 @@
 	import { FilterEngine } from '#lib/services/filterEngine.ts';
 	import { logger } from '#lib/services/logger.ts';
 	import { shouldIgnoreReaderShortcut } from '#lib/reader/readerKeyboard.ts';
-	import { getPageRange, getPageTurn, type PageLayout } from '#lib/reader/pageLayout.ts';
+	import {
+		getPageRange,
+		getPageTurn,
+		type PageLayout,
+		type SpreadAlignment
+	} from '#lib/reader/pageLayout.ts';
 
 	const filterEngine = new FilterEngine();
 
@@ -29,6 +34,7 @@
 	let contentHeight = 0;
 	let gutter = 0;
 	let renderedLayout: PageLayout | undefined;
+	let renderedAlignment: SpreadAlignment | undefined;
 	let mounted = false;
 	let pageRequest = 0;
 	// Object URLs of in-flight decodes, released once decoded (or on destroy).
@@ -37,9 +43,7 @@
 	// page turn draws immediately. In-flight decodes are shared, so flipping
 	// mid-load reuses the work instead of restarting it. Plain Maps: internal
 	// bookkeeping, never read reactively.
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const decodedPages = new Map<number, HTMLImageElement>();
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const pendingDecodes = new Map<number, Promise<HTMLImageElement>>();
 
 	let isImageLoading = false;
@@ -77,13 +81,15 @@
 	let lastPage: number;
 
 	$: pageLayout = $viewSettings.pageLayout;
+	$: spreadAlignment = $viewSettings.spreadAlignment;
 	$: ({ first: firstPage, last: lastPage } = getPageRange(
 		$currentPageIndex,
 		comic.totalPages,
-		pageLayout
+		pageLayout,
+		spreadAlignment
 	));
 	$: if (mounted && comic) {
-		void loadCurrentPages(firstPage, lastPage, pageLayout);
+		void loadCurrentPages(firstPage, lastPage, pageLayout, spreadAlignment);
 	}
 
 	// Rebuild the filtered source and redraw when the active filter changes.
@@ -172,10 +178,15 @@
 
 	// Keep only the visible spread and its neighbours, then warm the next
 	// spread (most likely turn) followed by the previous one.
-	async function preloadAround(first: number, last: number, layout: PageLayout) {
+	async function preloadAround(
+		first: number,
+		last: number,
+		layout: PageLayout,
+		alignment: SpreadAlignment
+	) {
 		const count = comic.totalPages;
-		const next = last + 1 < count ? getPageRange(last + 1, count, layout) : null;
-		const prev = first > 0 ? getPageRange(first - 1, count, layout) : null;
+		const next = last + 1 < count ? getPageRange(last + 1, count, layout, alignment) : null;
+		const prev = first > 0 ? getPageRange(first - 1, count, layout, alignment) : null;
 		const keepFrom = prev?.first ?? first;
 		const keepTo = next?.last ?? last;
 		for (const index of decodedPages.keys()) {
@@ -193,7 +204,12 @@
 		}
 	}
 
-	async function loadCurrentPages(first: number, last: number, layout: PageLayout) {
+	async function loadCurrentPages(
+		first: number,
+		last: number,
+		layout: PageLayout,
+		alignment: SpreadAlignment
+	) {
 		if (first < 0 || last < first || last >= comic.totalPages) return;
 
 		const request = ++pageRequest;
@@ -214,9 +230,14 @@
 				logger.error('CanvasViewer', 'Failed to open page', result.reason);
 			}
 		});
-		const shouldFit = fitApplied || images.length === 0 || renderedLayout !== layout;
+		const shouldFit =
+			fitApplied ||
+			images.length === 0 ||
+			renderedLayout !== layout ||
+			renderedAlignment !== alignment;
 		images = nextImages;
 		renderedLayout = layout;
+		renderedAlignment = alignment;
 		contentWidth = images.reduce((sum, image) => sum + image.naturalWidth, 0);
 		contentHeight = images.reduce((height, image) => Math.max(height, image.naturalHeight), 0);
 		gutter = images.length > 1 ? SPREAD_GUTTER : 0;
@@ -225,7 +246,7 @@
 		else drawCurrentImage();
 		failedPages = failures;
 		isImageLoading = false;
-		void preloadAround(first, last, layout);
+		void preloadAround(first, last, layout, alignment);
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -409,7 +430,13 @@
 	}
 
 	function turnPage(direction: -1 | 1) {
-		const next = getPageTurn($currentPageIndex, comic.totalPages, pageLayout, direction);
+		const next = getPageTurn(
+			$currentPageIndex,
+			comic.totalPages,
+			pageLayout,
+			direction,
+			spreadAlignment
+		);
 		if (next !== null) goToPage(next);
 	}
 
@@ -651,7 +678,7 @@
 			<button
 				type="button"
 				class="btn btn-primary"
-				on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout)}
+				on:click={() => loadCurrentPages(firstPage, lastPage, pageLayout, spreadAlignment)}
 			>
 				Retry
 			</button>

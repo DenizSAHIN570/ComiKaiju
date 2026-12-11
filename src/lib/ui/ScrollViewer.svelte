@@ -504,7 +504,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--color-bg-secondary);
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		gap: 0.75rem;
 		border-bottom: 1px solid var(--color-border);
 	}

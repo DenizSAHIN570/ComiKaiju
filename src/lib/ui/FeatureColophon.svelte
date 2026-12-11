@@ -52,10 +52,10 @@
 
 	.col .kick {
 		font-family: var(--font-base);
-		font-size: 0.62rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.16em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		display: flex;
 		gap: 8px;
 		align-items: center;
@@ -74,7 +74,7 @@
 
 	.col p {
 		margin: 0;
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 		line-height: 1.5;
 		color: var(--color-text-secondary);
 	}

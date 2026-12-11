@@ -205,7 +205,7 @@
 		background: transparent;
 		color: inherit;
 		font-family: var(--font-base);
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 		text-align: left;
 		cursor: pointer;
 	}

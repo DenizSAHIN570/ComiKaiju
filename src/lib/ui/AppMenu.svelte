@@ -48,6 +48,14 @@
 		open = false;
 	}
 
+	function handleDropdownClick(event: MouseEvent) {
+		if (event.target instanceof Element && event.target.closest('a[href]')) {
+			close();
+			return;
+		}
+		event.stopPropagation();
+	}
+
 	function setMode(m: ThemeMode) {
 		themeStore.setMode(m);
 	}
@@ -82,7 +90,7 @@
 	{#if open}
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="dropdown" onclick={(e) => e.stopPropagation()}>
+		<div class="dropdown" onclick={handleDropdownClick}>
 			<div class="dd-label">Appearance</div>
 			<div class="seg">
 				{#each MODES as m (m.id)}
@@ -114,6 +122,20 @@
 				{/each}
 			</div>
 			<div class="dd-div"></div>
+			<a class="dd-item" href={resolve('/bookmarks')}>
+				<span class="ic">
+					<svg
+						viewBox="0 0 24 24"
+						width="16"
+						height="16"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+					>
+						<path d="M6 4h12v16l-6-4-6 4z" />
+					</svg>
+				</span>Bookmarks<span class="arr">&rarr;</span>
+			</a>
 			<a class="dd-item" href={resolve('/settings')}>
 				<span class="ic">
 					<svg
@@ -198,10 +220,10 @@
 
 	.dd-label {
 		font-family: var(--font-base);
-		font-size: 0.6rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.16em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		padding: 14px 16px 8px;
 		display: flex;
 		justify-content: space-between;
@@ -211,7 +233,7 @@
 		color: var(--color-primary);
 		text-transform: none;
 		letter-spacing: 0;
-		font-size: 0.68rem;
+		font-size: var(--font-size-caption);
 		cursor: pointer;
 		text-decoration: none;
 		font-family: var(--font-base);
@@ -231,7 +253,7 @@
 		border-left: 1px solid var(--color-border);
 		color: var(--color-text-secondary);
 		font-family: var(--font-base);
-		font-size: 0.74rem;
+		font-size: var(--font-size-caption);
 		padding: 8px 0;
 		cursor: pointer;
 	}
@@ -281,7 +303,7 @@
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 12%, transparent);
 	}
 	.theme .nm {
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 		flex: 1;
 		white-space: nowrap;
 		overflow: hidden;
@@ -289,10 +311,10 @@
 	}
 	.theme .tag {
 		font-family: var(--font-base);
-		font-size: 0.56rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 	.theme .chk {
 		color: var(--color-primary);
@@ -312,7 +334,7 @@
 		padding: 12px 16px;
 		color: var(--color-text-main);
 		cursor: pointer;
-		font-size: 0.86rem;
+		font-size: var(--font-size-small);
 		text-decoration: none;
 		width: 100%;
 		background: transparent;
@@ -333,15 +355,15 @@
 	}
 	.dd-item .arr {
 		margin-left: auto;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		font-family: var(--font-base);
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 	}
 	.dd-item .sub {
 		display: block;
 		font-family: var(--font-base);
-		font-size: 0.62rem;
-		color: var(--color-text-muted);
+		font-size: var(--font-size-caption);
+		color: var(--color-text-secondary);
 		margin-top: 1px;
 	}
 </style>

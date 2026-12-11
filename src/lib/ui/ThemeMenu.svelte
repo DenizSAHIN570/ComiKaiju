@@ -97,7 +97,7 @@
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 	}
 	.modes button.selected {
 		background: var(--color-primary);
@@ -105,9 +105,9 @@
 		border-color: var(--color-primary);
 	}
 	.section-label {
-		font-size: 0.7rem;
+		font-size: var(--font-size-caption);
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		padding: 0.5rem 0.25rem 0.25rem;
 	}
 	.row {

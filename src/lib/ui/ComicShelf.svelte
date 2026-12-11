@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import ActionMenu, { type MenuAction } from '#lib/ui/ActionMenu.svelte';
 	import CoverArt from '#lib/ui/CoverArt.svelte';
+	import type { CoverSource } from '#lib/services/comicProcessor.ts';
 	import { titleFromFileName } from '#lib/utils/format.ts';
 
 	let {
@@ -16,6 +17,8 @@
 			size?: number;
 			updatedAt?: number;
 			thumbnail?: string;
+			thumbnailVersion?: number;
+			coverSource?: CoverSource;
 			metadata?: {
 				title?: string;
 				currentPage?: number;
@@ -100,7 +103,7 @@
 	{#each comics as comic, i (comic.id)}
 		{@const isOpen = openId === comic.id}
 		{@const title = comic.metadata?.title ?? titleFromFileName(comic.name)}
-		{@const thumb = comic.metadata?.coverThumbnail ?? comic.thumbnail}
+		{@const thumb = comic.thumbnail ?? comic.metadata?.coverThumbnail}
 		{@const total = comic.metadata?.totalPages}
 		{@const current = comic.metadata?.currentPage}
 		{@const lastRead = comic.metadata?.lastRead}
@@ -126,12 +129,18 @@
 		>
 			<span class="num">{String(i + 1).padStart(2, '0')}</span>
 			<div class="art">
-				<CoverArt {title} thumbnail={thumb} index={i + 1} />
+				<CoverArt
+					{title}
+					thumbnail={thumb}
+					thumbnailVersion={comic.thumbnailVersion}
+					coverSource={comic.coverSource}
+					index={i + 1}
+				/>
 			</div>
 			{#if isOpen}
 				<div class="info">
 					<div class="k">{kicker}</div>
-					<h4>{title}</h4>
+					<h4 {title}>{title}</h4>
 					<div class="meta">
 						<div class="row">
 							<span class="lab">Pages</span><span class="val">{total ?? '—'}</span>
@@ -172,12 +181,8 @@
 <style>
 	.shelf {
 		display: flex;
-		justify-content: flex-start;
 		gap: 5px;
-		/* 30px inset on every side, matching the Continue band's horizontal margin.
-       Height carries the padding so the spines keep their 360px. */
-		padding: 30px;
-		height: 420px;
+		padding: 30px clamp(12px, 4vw, 30px);
 	}
 
 	.spine {
@@ -188,6 +193,7 @@
        hover-intent delay — never by a bare CSS :hover. */
 		flex: 0 1 240px;
 		min-width: 0;
+		min-height: 360px;
 		position: relative;
 		overflow: hidden;
 		cursor: pointer;
@@ -204,7 +210,11 @@
 	}
 
 	.spine.open {
-		flex: 0 0 490px;
+		flex: 0 0 min(490px, 90%);
+	}
+
+	.spine.open:only-child {
+		flex-basis: min(490px, 100%);
 	}
 
 	.art {
@@ -214,6 +224,10 @@
 		overflow: hidden;
 	}
 
+	.open .art {
+		width: min(240px, 49%);
+	}
+
 	.num {
 		position: absolute;
 		top: 9px;
@@ -221,7 +235,7 @@
 		right: 0;
 		text-align: center;
 		font-family: var(--font-base);
-		font-size: 0.6rem;
+		font-size: var(--font-size-caption);
 		color: var(--color-text-muted);
 		z-index: 4;
 		transition: opacity 0.2s;
@@ -233,24 +247,30 @@
 	}
 
 	.info {
-		flex: none;
-		width: 250px;
+		flex: 1;
+		min-width: 0;
 		background: var(--color-bg-surface);
 		border-left: 1px solid var(--color-border);
-		padding: 18px 20px;
+		padding: 16px clamp(10px, 3vw, 20px);
 		display: flex;
 		flex-direction: column;
 	}
 
 	.info .k {
 		font-family: var(--font-base);
-		font-size: 0.6rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.16em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.info h4 {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		overflow: hidden;
+		overflow-wrap: anywhere;
 		margin: 6px 0 2px;
 		font-size: 1.15rem;
 		font-weight: 800;
@@ -262,28 +282,31 @@
 		display: flex;
 		flex-direction: column;
 		border-top: 1px solid var(--color-border);
-		margin-top: 16px;
+		margin-top: 12px;
 	}
 
 	.info .row {
 		display: flex;
 		justify-content: space-between;
-		padding: 9px 0;
+		gap: 0.5rem;
+		padding: 6px 0;
 		border-bottom: 1px solid var(--color-border);
-		font-size: 0.78rem;
+		font-size: var(--font-size-small);
 	}
 
 	.info .row .lab {
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.info .row .val {
 		font-family: var(--font-base);
 		color: var(--color-text-main);
+		text-align: right;
+		overflow-wrap: anywhere;
 	}
 
 	.info .prog {
-		margin: 16px 0 6px;
+		margin: 12px 0 6px;
 		height: 2px;
 		background: var(--color-bg-secondary);
 	}
@@ -296,18 +319,29 @@
 
 	.info .pcap {
 		font-family: var(--font-base);
-		font-size: 0.66rem;
+		font-size: var(--font-size-caption);
 		color: var(--color-text-secondary);
 	}
 
 	.info .actions {
 		margin-top: auto;
 		display: flex;
+		flex-wrap: wrap;
 		gap: 10px;
-		padding-top: 16px;
+		padding-top: 12px;
 	}
 
 	.info .read {
 		flex: 1;
+	}
+
+	@media (max-width: 560px) {
+		.shelf {
+			overflow-x: auto;
+		}
+
+		.spine {
+			min-width: 2rem;
+		}
 	}
 </style>

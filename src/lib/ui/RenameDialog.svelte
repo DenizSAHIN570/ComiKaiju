@@ -89,8 +89,8 @@
 	.rename-label {
 		display: block;
 		margin-bottom: 0.35rem;
-		font-size: 0.85rem;
-		color: var(--color-text-muted);
+		font-size: var(--font-size-small);
+		color: var(--color-text-secondary);
 	}
 
 	.rename-input {

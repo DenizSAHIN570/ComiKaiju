@@ -27,7 +27,9 @@
 		void themeStore
 			.init()
 			.catch((err) => logger.error('ThemeStore', 'Failed to initialize theme', err));
-		readerSettings.init();
+		void readerSettings
+			.init()
+			.catch((err) => logger.error('ReaderSettings', 'Failed to load reader defaults', err));
 		initShortcuts();
 
 		// Register Service Worker for offline support (Production only)
@@ -242,7 +244,7 @@
 
 	.download-progress-label {
 		margin: 0.5rem 0 0;
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 		color: var(--color-text-main);
 	}
 
@@ -301,7 +303,7 @@
 	}
 
 	.error-code {
-		font-size: 0.75rem;
+		font-size: var(--font-size-caption);
 		opacity: 0.8;
 		margin-top: 0.25rem;
 	}
