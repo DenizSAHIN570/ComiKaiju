@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import ActionMenu, { type MenuAction } from '#lib/ui/ActionMenu.svelte';
 	import CoverArt from '#lib/ui/CoverArt.svelte';
+	import { titleFromFileName } from '#lib/utils/format.ts';
 
 	let {
 		comics,
 		autoOpenFirst = true,
 		onopen,
-		ondelete
+		actionsFor
 	}: {
 		comics: Array<{
 			id: string;
@@ -14,7 +16,6 @@
 			size?: number;
 			updatedAt?: number;
 			thumbnail?: string;
-			canDelete?: boolean;
 			metadata?: {
 				title?: string;
 				currentPage?: number;
@@ -25,7 +26,8 @@
 		}>;
 		autoOpenFirst?: boolean;
 		onopen?: (id: string) => void;
-		ondelete?: (id: string) => void;
+		/** Menu entries for a comic; an empty list hides the menu. */
+		actionsFor?: (comic: { id: string; name: string }) => MenuAction[];
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -97,11 +99,12 @@
 <div class="shelf">
 	{#each comics as comic, i (comic.id)}
 		{@const isOpen = openId === comic.id}
-		{@const title = comic.metadata?.title ?? comic.name}
+		{@const title = comic.metadata?.title ?? titleFromFileName(comic.name)}
 		{@const thumb = comic.metadata?.coverThumbnail ?? comic.thumbnail}
 		{@const total = comic.metadata?.totalPages}
 		{@const current = comic.metadata?.currentPage}
 		{@const lastRead = comic.metadata?.lastRead}
+		{@const actions = actionsFor?.(comic) ?? []}
 		{@const kicker = i === 0 && autoOpenFirst ? 'Now reading' : 'Comic'}
 		<div
 			role="button"
@@ -156,18 +159,8 @@
 						>
 							Read →
 						</button>
-						{#if ondelete && comic.canDelete !== false}
-							<button
-								type="button"
-								class="del"
-								onclick={(e) => {
-									e.stopPropagation();
-									ondelete?.(comic.id);
-								}}
-								aria-label="Delete"
-							>
-								⋯
-							</button>
+						{#if actions.length}
+							<ActionMenu variant="outline" {actions} />
 						{/if}
 					</div>
 				</div>
@@ -322,17 +315,6 @@
 		border-radius: 3px;
 		padding: 10px;
 		font-weight: 700;
-		font-size: 0.8rem;
-		cursor: pointer;
-		font-family: var(--font-base);
-	}
-
-	.info .del {
-		background: transparent;
-		border: 1px solid var(--color-border);
-		color: var(--color-text-secondary);
-		border-radius: 3px;
-		padding: 10px 12px;
 		font-size: 0.8rem;
 		cursor: pointer;
 		font-family: var(--font-base);
