@@ -439,15 +439,19 @@
 	/* Reader bar: same vocabulary as the app masthead (AppBar) — small tracked
 	   uppercase text controls, a hairline rule, orange only for the active state. */
 	.reader-bar {
+		/* One knob for the whole bar and its View panel. */
+		--bar-scale: 1.5;
 		position: absolute;
 		inset: 0 0 auto;
 		z-index: 10;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		align-items: center;
-		gap: 1.5rem;
-		padding: max(0.5rem, env(safe-area-inset-top)) max(1.875rem, env(safe-area-inset-right)) 0.5rem
-			max(1.875rem, env(safe-area-inset-left));
+		gap: calc(var(--bar-scale) * 1.5rem);
+		padding: max(calc(var(--bar-scale) * 0.5rem), env(safe-area-inset-top))
+			max(calc(var(--bar-scale) * 1.875rem), env(safe-area-inset-right))
+			calc(var(--bar-scale) * 0.5rem)
+			max(calc(var(--bar-scale) * 1.875rem), env(safe-area-inset-left));
 		background: var(--color-bg-main);
 		border-bottom: 1px solid var(--color-border);
 		font-family: var(--font-base);
@@ -474,14 +478,14 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.4rem;
-		min-height: 40px;
-		padding: 0 0.15rem;
+		gap: calc(var(--bar-scale) * 0.4rem);
+		min-height: calc(var(--bar-scale) * 40px);
+		padding: 0 calc(var(--bar-scale) * 0.15rem);
 		background: transparent;
 		border: none;
 		color: var(--color-text-secondary);
 		font: inherit;
-		font-size: 0.8125rem;
+		font-size: calc(var(--bar-scale) * 0.8125rem);
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		white-space: nowrap;
@@ -507,7 +511,7 @@
 	.bar-text[aria-pressed='true']::after {
 		content: '';
 		position: absolute;
-		inset: auto 0.15rem 4px;
+		inset: auto calc(var(--bar-scale) * 0.15rem) calc(var(--bar-scale) * 4px);
 		height: 2px;
 		background: var(--color-primary);
 	}
@@ -515,7 +519,7 @@
 	.bar-start {
 		display: flex;
 		align-items: center;
-		gap: 1.25rem;
+		gap: calc(var(--bar-scale) * 1.25rem);
 		min-width: 0;
 	}
 
@@ -526,7 +530,7 @@
 	.title {
 		margin: 0;
 		min-width: 0;
-		font-size: 1rem;
+		font-size: calc(var(--bar-scale) * 1rem);
 		font-weight: 500;
 		color: var(--color-text-main);
 		white-space: nowrap;
@@ -538,19 +542,19 @@
 	.pager {
 		display: flex;
 		align-items: center;
-		gap: 0.25rem;
+		gap: calc(var(--bar-scale) * 0.25rem);
 	}
 
 	.pager-step {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 40px;
-		height: 40px;
+		width: calc(var(--bar-scale) * 40px);
+		height: calc(var(--bar-scale) * 40px);
 		background: transparent;
 		border: none;
 		color: var(--color-text-secondary);
-		font-size: 1.75rem;
+		font-size: calc(var(--bar-scale) * 1.75rem);
 		line-height: 1;
 		cursor: pointer;
 	}
@@ -568,21 +572,21 @@
 	.pager-count {
 		display: flex;
 		align-items: baseline;
-		gap: 0.35rem;
+		gap: calc(var(--bar-scale) * 0.35rem);
 		margin: 0;
-		min-width: 6.5rem;
+		min-width: calc(var(--bar-scale) * 6.5rem);
 		justify-content: center;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.pager-current {
-		font-size: 1.25rem;
+		font-size: calc(var(--bar-scale) * 1.25rem);
 		font-weight: 600;
 		color: var(--color-text-main);
 	}
 
 	.pager-total {
-		font-size: 0.9375rem;
+		font-size: calc(var(--bar-scale) * 0.9375rem);
 		color: var(--color-text-secondary);
 	}
 
@@ -598,11 +602,12 @@
 	.view-options {
 		display: none;
 		position: absolute;
-		top: calc(100% + 0.5rem + 1px);
+		top: calc(100% + calc(var(--bar-scale) * 0.5rem) + 1px);
 		right: 0;
-		width: min(25rem, calc(100vw - 2rem));
+		width: min(calc(var(--bar-scale) * 25rem), calc(100vw - calc(var(--bar-scale) * 2rem)));
 		flex-direction: column;
-		padding: 0.5rem 1rem 0.75rem;
+		padding: calc(var(--bar-scale) * 0.5rem) calc(var(--bar-scale) * 1rem)
+			calc(var(--bar-scale) * 0.75rem);
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
 	}
@@ -614,8 +619,8 @@
 	.option-group {
 		display: flex;
 		align-items: center;
-		gap: 0.75rem;
-		padding: 0.25rem 0;
+		gap: calc(var(--bar-scale) * 0.75rem);
+		padding: calc(var(--bar-scale) * 0.25rem) 0;
 	}
 
 	.option-group + .option-group {
@@ -623,26 +628,26 @@
 	}
 
 	.group-label {
-		flex: 0 0 4.5rem;
-		font-size: 0.8125rem;
+		flex: 0 0 calc(var(--bar-scale) * 4.5rem);
+		font-size: calc(var(--bar-scale) * 0.8125rem);
 		color: var(--color-text-muted);
 	}
 
 	.step {
-		min-width: 1.5rem;
-		font-size: 1.1rem;
+		min-width: calc(var(--bar-scale) * 1.5rem);
+		font-size: calc(var(--bar-scale) * 1.1rem);
 		letter-spacing: 0;
 	}
 
 	.zoom-level {
-		min-width: 3.75rem;
+		min-width: calc(var(--bar-scale) * 3.75rem);
 		font-variant-numeric: tabular-nums;
 		letter-spacing: 0.04em;
 	}
 
 	.view-tip {
-		margin: 0.5rem 0 0;
-		font-size: 0.875rem;
+		margin: calc(var(--bar-scale) * 0.5rem) 0 0;
+		font-size: calc(var(--bar-scale) * 0.875rem);
 		color: var(--color-text-secondary);
 	}
 
@@ -657,27 +662,20 @@
 
 	@media (max-width: 1050px) {
 		.reader-bar {
-			gap: 0.75rem;
-			padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+			gap: calc(var(--bar-scale) * 0.75rem);
+			padding-inline: max(calc(var(--bar-scale) * 1rem), env(safe-area-inset-left))
+				max(calc(var(--bar-scale) * 1rem), env(safe-area-inset-right));
 		}
 	}
 
+	/* Phones: 1.5x does not fit Back + pager + View; 1.1x keeps 44px targets. */
 	@media (max-width: 560px) {
+		.reader-bar {
+			--bar-scale: 1.1;
+		}
+
 		.title {
 			display: none;
-		}
-	}
-
-	/* Touch: keep every target at least 44px. */
-	@media (pointer: coarse) {
-		.bar-text,
-		.pager-step {
-			min-height: 44px;
-		}
-
-		.pager-step {
-			width: 44px;
-			height: 44px;
 		}
 	}
 

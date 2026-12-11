@@ -693,13 +693,13 @@
 	.help-overlay {
 		position: absolute;
 		left: 50%;
-		bottom: 1.5rem;
+		bottom: 2rem;
 		transform: translateX(-50%);
 		background: color-mix(in srgb, var(--color-bg-surface) 85%, transparent);
 		color: var(--color-text-secondary);
-		padding: 0.75rem 1.4rem;
+		padding: 1.5rem 2.8rem;
 		border-radius: 999px;
-		font-size: 0.875rem;
+		font-size: 1.75rem;
 		line-height: 1.5;
 		text-align: center;
 		max-width: calc(100% - 2rem);
