@@ -8,10 +8,14 @@
 	export let onEdit: (config: FilterConfig) => void;
 	export let onDelete: (id: string) => void;
 	export let onOpenEditor: () => void;
+	/** Hidden together with the rest of the reader chrome (middle tap / page turn). */
+	export let hidden = false;
 
 	let isMenuOpen = false;
 
 	const toggleMenu = () => (isMenuOpen = !isMenuOpen);
+
+	$: if (hidden) isMenuOpen = false;
 
 	function pick(config: FilterConfig | null) {
 		onSelect(config);
@@ -29,7 +33,7 @@
 	}
 </script>
 
-<div class="filter-container">
+<div class="filter-container" class:hidden>
 	{#if isMenuOpen}
 		<div class="filter-menu">
 			<ul>
@@ -108,13 +112,23 @@
 		bottom: 1.5rem;
 		right: 1.5rem;
 		z-index: 20;
+		transition: opacity 0.2s ease;
+	}
+
+	.filter-container.hidden:not(:focus-within) {
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.filter-container.hidden:not(:focus-within) * {
+		pointer-events: none;
 	}
 
 	.filter-toggle {
 		background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
 		color: white;
 		border: none;
-		border-radius: 50%;
+		border-radius: 4px;
 		width: 56px;
 		height: 56px;
 		display: flex;
@@ -122,14 +136,11 @@
 		justify-content: center;
 		cursor: pointer;
 		box-shadow: 0 6px 18px color-mix(in srgb, var(--color-primary) 35%, transparent);
-		transition:
-			transform 0.2s ease,
-			box-shadow 0.2s ease;
+		transition: background 0.2s ease;
 	}
 
 	.filter-toggle:hover {
-		transform: translateY(-2px) scale(1.05);
-		box-shadow: 0 10px 24px color-mix(in srgb, var(--color-primary) 45%, transparent);
+		background: var(--color-primary-hover);
 	}
 
 	.filter-menu {

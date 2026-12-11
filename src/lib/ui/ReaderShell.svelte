@@ -14,7 +14,6 @@
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
 	import { logger } from '#lib/services/logger.ts';
 
-	const NARROW_READER = '(max-width: 1050px)';
 	const MAX_ZOOM = 5;
 	const MIN_ZOOM = 0.01;
 
@@ -24,7 +23,6 @@
 
 	let isExiting = false;
 	let isUiVisible = true;
-	let narrowReader = false;
 	let viewOptionsOpen = false;
 	let toolbar: HTMLElement;
 	let viewToggle: HTMLButtonElement;
@@ -52,26 +50,30 @@
 		}
 	}
 
-	function toolbarHasFocus() {
-		return toolbar?.contains(document.activeElement);
-	}
-
-	// isUiVisible is the single owner of toolbar visibility. Viewers never show
-	// it on press: the middle tap zone toggles it, side taps and page keys hide
-	// it (except on narrow screens or while the toolbar is in use).
+	// isUiVisible is the single owner of the reader chrome: top bar, help
+	// bubble and filter button. Viewers never show it on press: the middle tap
+	// zone toggles it, and every page turn (tap, key or bar button) hides it.
 	function showUi() {
 		isUiVisible = true;
 	}
 
-	function hideUi(force = false) {
-		if (!force && (narrowReader || toolbarHasFocus() || viewOptionsOpen)) return;
+	function hideUi() {
 		viewOptionsOpen = false;
 		isUiVisible = false;
 	}
 
 	function toggleUi() {
-		if (isUiVisible) hideUi(true);
+		if (isUiVisible) hideUi();
 		else showUi();
+	}
+
+	// Bar pager buttons: turn, then hide the chrome. Blur the button, or the
+	// bar's :focus-within rule would keep it on screen.
+	function turnFromBar(index: number | null) {
+		if (index === null) return;
+		goToPage(index);
+		hideUi();
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 	}
 
 	function handleToolbarFocusOut(event: FocusEvent) {
@@ -223,20 +225,11 @@
 			: `${visible.first + 1}–${visible.last + 1}`;
 
 	onMount(() => {
-		const narrow = window.matchMedia(NARROW_READER);
-		function updateViewport() {
-			narrowReader = narrow.matches;
-			viewOptionsOpen = false;
-			showUi();
-		}
-		updateViewport();
-		narrow.addEventListener('change', updateViewport);
 		window.addEventListener('filter-editor-toggle', handleEditorToggle);
 		window.addEventListener('apply-filter', handleApplyFilterEvent);
 		void customFilterStore.init();
 		void loadCustomFilter();
 		return () => {
-			narrow.removeEventListener('change', updateViewport);
 			window.removeEventListener('filter-editor-toggle', handleEditorToggle);
 			window.removeEventListener('apply-filter', handleApplyFilterEvent);
 		};
@@ -247,6 +240,7 @@
 
 <div class="reader-shell">
 	<FilterButton
+		hidden={!isUiVisible}
 		activeConfig={customFilterConfig}
 		customFilters={$customFilterStore}
 		onSelect={applyFilterConfig}
@@ -287,7 +281,7 @@
 			<button
 				type="button"
 				class="pager-step"
-				on:click={() => goToPage(previousPage)}
+				on:click={() => turnFromBar(previousPage)}
 				disabled={previousPage === null}
 				aria-label="Previous page"
 			>
@@ -304,7 +298,7 @@
 			<button
 				type="button"
 				class="pager-step"
-				on:click={() => goToPage(nextPage)}
+				on:click={() => turnFromBar(nextPage)}
 				disabled={nextPage === null}
 				aria-label="Next page"
 			>
@@ -437,10 +431,11 @@
 	}
 
 	/* Reader bar: same vocabulary as the app masthead (AppBar) — small tracked
-	   uppercase text controls, a hairline rule, orange only for the active state. */
+	   uppercase text controls and a hairline rule; text in the theme accent, with
+	   inactive options dimmed and the active one underlined. */
 	.reader-bar {
 		/* One knob for the whole bar and its View panel. */
-		--bar-scale: 1.5;
+		--bar-scale: 1.25;
 		position: absolute;
 		inset: 0 0 auto;
 		z-index: 10;
@@ -483,7 +478,8 @@
 		padding: 0 calc(var(--bar-scale) * 0.15rem);
 		background: transparent;
 		border: none;
-		color: var(--color-text-secondary);
+		color: var(--color-primary);
+		opacity: 0.7;
 		font: inherit;
 		font-size: calc(var(--bar-scale) * 0.8125rem);
 		letter-spacing: 0.12em;
@@ -494,18 +490,18 @@
 	}
 
 	.bar-text:hover:not(:disabled) {
-		color: var(--color-text-main);
+		opacity: 1;
 	}
 
 	.bar-text:disabled {
-		color: var(--color-text-muted);
+		opacity: 0.35;
 		cursor: not-allowed;
 	}
 
 	/* Active option: masthead's active-link underline. */
 	.bar-text[aria-pressed='true'],
 	.view-toggle[aria-expanded='true'] {
-		color: var(--color-text-main);
+		opacity: 1;
 	}
 
 	.bar-text[aria-pressed='true']::after {
@@ -532,7 +528,7 @@
 		min-width: 0;
 		font-size: calc(var(--bar-scale) * 1rem);
 		font-weight: 500;
-		color: var(--color-text-main);
+		color: var(--color-primary);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -553,18 +549,17 @@
 		height: calc(var(--bar-scale) * 40px);
 		background: transparent;
 		border: none;
-		color: var(--color-text-secondary);
+		color: var(--color-primary);
 		font-size: calc(var(--bar-scale) * 1.75rem);
 		line-height: 1;
 		cursor: pointer;
 	}
 
 	.pager-step:hover:not(:disabled) {
-		color: var(--color-primary);
+		color: var(--color-primary-hover);
 	}
 
 	.pager-step:disabled {
-		color: var(--color-text-muted);
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
@@ -582,12 +577,13 @@
 	.pager-current {
 		font-size: calc(var(--bar-scale) * 1.25rem);
 		font-weight: 600;
-		color: var(--color-text-main);
+		color: var(--color-primary);
 	}
 
 	.pager-total {
 		font-size: calc(var(--bar-scale) * 0.9375rem);
-		color: var(--color-text-secondary);
+		color: var(--color-primary);
+		opacity: 0.7;
 	}
 
 	.bar-end {
@@ -630,7 +626,8 @@
 	.group-label {
 		flex: 0 0 calc(var(--bar-scale) * 4.5rem);
 		font-size: calc(var(--bar-scale) * 0.8125rem);
-		color: var(--color-text-muted);
+		color: var(--color-primary);
+		opacity: 0.55;
 	}
 
 	.step {
@@ -648,7 +645,8 @@
 	.view-tip {
 		margin: calc(var(--bar-scale) * 0.5rem) 0 0;
 		font-size: calc(var(--bar-scale) * 0.875rem);
-		color: var(--color-text-secondary);
+		color: var(--color-primary);
+		opacity: 0.7;
 	}
 
 	.visually-hidden {
@@ -668,7 +666,7 @@
 		}
 	}
 
-	/* Phones: 1.5x does not fit Back + pager + View; 1.1x keeps 44px targets. */
+	/* Phones: the desktop scale does not fit Back + pager + View; 1.1x keeps 44px targets. */
 	@media (max-width: 560px) {
 		.reader-bar {
 			--bar-scale: 1.1;

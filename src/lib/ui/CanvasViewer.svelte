@@ -19,7 +19,7 @@
 	export let onExtractPage: (index: number) => Promise<Blob>;
 	export let isUiVisible: boolean;
 	export let onToggleUi: () => void;
-	export let onHideUi: (force?: boolean) => void;
+	export let onHideUi: () => void;
 
 	let canvas: HTMLCanvasElement;
 	let ctx: CanvasRenderingContext2D | null = null;
@@ -697,9 +697,9 @@
 		transform: translateX(-50%);
 		background: color-mix(in srgb, var(--color-bg-surface) 85%, transparent);
 		color: var(--color-text-secondary);
-		padding: 1.5rem 2.8rem;
+		padding: 1.1rem 2rem;
 		border-radius: 999px;
-		font-size: 1.75rem;
+		font-size: 1.3rem;
 		line-height: 1.5;
 		text-align: center;
 		max-width: calc(100% - 2rem);
