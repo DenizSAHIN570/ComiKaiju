@@ -4,13 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
-	import {
-		currentComic,
-		currentFile,
-		currentPageIndex,
-		setComic,
-		viewSettings
-	} from '#lib/store/session.ts';
+	import { currentComic, currentFile, currentPageIndex, setComic } from '#lib/store/session.ts';
 	import ArchiveManager from '#lib/archive/archiveManager.ts';
 	import ReaderShell from '#lib/ui/ReaderShell.svelte';
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
@@ -26,7 +20,6 @@
 	import { directoryService } from '#lib/services/directoryService.ts';
 	import { calculateHash } from '#lib/utils/hash.ts';
 	import { readerSettings } from '#lib/reader/readerSettings.ts';
-	import type { SpreadAlignment } from '#lib/reader/pageLayout.ts';
 	import type { ComicBook, ComicSeriesMetadata } from '../../types/comic.js';
 
 	let comic = $state.raw<ComicBook | null>(null);
@@ -126,17 +119,9 @@
 				selectedComic.contentHash ?? calculateHash(source),
 				readSeriesMetadata(manager)
 			]);
-			const [alignment] = await Promise.all([
-				comicStorage
-					.getSetting<SpreadAlignment>('readerAlignment:' + contentHash)
-					.catch((error) => {
-						logger.warn('Reader', 'Could not load spread alignment', error);
-						return null;
-					}),
-				readerSettings.init().catch((error) => {
-					logger.warn('Reader', 'Could not load global reader defaults', error);
-				})
-			]);
+			await readerSettings.init().catch((error) => {
+				logger.warn('Reader', 'Could not load global reader defaults', error);
+			});
 			if (attempt !== openAttempt) return;
 
 			const savedPage = get(currentPageIndex);
@@ -152,7 +137,6 @@
 			};
 
 			comic = openedComic;
-			viewSettings.update((s) => ({ ...s, spreadAlignment: alignment ?? 'paired' }));
 			file = source;
 			currentFile.set(source);
 			currentPageIndex.set(pageIndex);
