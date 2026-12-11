@@ -1,6 +1,9 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import ArchiveManager from "$lib/archive/archiveManager.js";
+import { writable } from "svelte/store";
+import ArchiveManager, {
+  detectArchiveType,
+} from "$lib/archive/archiveManager.js";
 import { comicStorage } from "$lib/storage/comicStorage.js";
 import {
   setComic,
@@ -10,7 +13,18 @@ import {
   setDownloadProgress,
 } from "$lib/store/session.js";
 import { logger } from "./logger.js";
-import type { ComicBook } from "../../types/comic.js";
+import type { ComicBook, FileSystemItem } from "../../types/comic.js";
+
+type ArchiveType = "zip" | "rar";
+type RefreshLibrary = () => Promise<void> | void;
+
+export type BatchImportResult =
+  | { name: string; status: "imported" | "already-in-library" }
+  | { name: string; status: "failed"; message: string };
+
+export const batchImportResults = writable<BatchImportResult[] | null>(null);
+
+let importing = false;
 
 export function isHttpUrl(value: string): boolean {
   try {
@@ -21,28 +35,44 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
-export function deriveFilenameFromUrl(url: string): string {
+function decodeFilename(value: string): string {
   try {
-    const parsed = new URL(url);
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    const last = segments[segments.length - 1];
-    if (last) {
-      return decodeURIComponent(last);
-    }
+    return decodeURIComponent(value);
   } catch {
-    // fall through to default below
+    return value;
   }
-  return "comic.cbz";
 }
 
-let archiveManager: ArchiveManager | null = null;
+function filenameFromDisposition(header: string): string | undefined {
+  const encoded = /(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(
+    header,
+  )?.[1];
+  if (encoded) return decodeFilename(encoded.trim());
 
-// Clean pages array to remove proxy objects and make it serializable
-function cleanPages(pages: any[]) {
-  return pages.map((p) => ({
-    filename: p.filename,
-    index: p.index,
-  }));
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]+))/i.exec(
+    header,
+  );
+  return plain?.[1]?.replace(/\\(["\\])/g, "$1") ?? plain?.[2]?.trim();
+}
+
+export function deriveDownloadFilename(
+  url: string,
+  disposition: string | null,
+  format: ArchiveType,
+): string {
+  const nameFromUrl = () => {
+    const lastSegment = new URL(url).pathname.split("/").filter(Boolean).at(-1);
+    return lastSegment ? decodeFilename(lastSegment) : "";
+  };
+  const suggestedName = filenameFromDisposition(disposition ?? "") || nameFromUrl();
+  const basename = suggestedName
+    .split(/[\\/]/)
+    .at(-1)
+    ?.trim();
+  const name = basename && !/^[.]+$/.test(basename) ? basename : "comic";
+  return /\.(cbz|cbr|zip|rar)$/i.test(name)
+    ? name
+    : name + (format === "zip" ? ".cbz" : ".cbr");
 }
 
 export async function createThumbnail(
@@ -50,234 +80,236 @@ export async function createThumbnail(
   maxWidth = 200,
   maxHeight = 300,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
+  const img = new Image();
+  const url = URL.createObjectURL(blob);
+  try {
+    img.src = url;
+    await img.decode();
+
     const canvas = document.createElement("canvas");
+    const scale = Math.min(
+      1,
+      maxWidth / img.naturalWidth,
+      maxHeight / img.naturalHeight,
+    );
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+
     const ctx = canvas.getContext("2d");
-
-    img.onload = () => {
-      let width = img.width;
-      let height = img.height;
-
-      if (width > height) {
-        if (width > maxWidth) {
-          height *= maxWidth / width;
-          width = maxWidth;
-        }
-      } else {
-        if (height > maxHeight) {
-          width *= maxHeight / height;
-          height = maxHeight;
-        }
-      }
-
-      canvas.width = width;
-      canvas.height = height;
-
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (thumbnailBlob) => {
-            if (thumbnailBlob) {
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                resolve(reader.result as string);
-              };
-              reader.readAsDataURL(thumbnailBlob);
-            } else {
-              reject(new Error("Failed to create thumbnail"));
-            }
-          },
-          "image/jpeg",
-          0.7,
-        );
-      } else {
-        reject(new Error("Failed to get canvas context"));
-      }
-
-      URL.revokeObjectURL(img.src);
-    };
-
-    img.onerror = () => {
-      reject(new Error("Failed to load image"));
-    };
-
-    img.src = URL.createObjectURL(blob);
-  });
+    if (!ctx) throw new Error("Failed to get canvas context");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.7);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
-export async function handleFile(file: File, loadComics: () => Promise<void>) {
-  if (!archiveManager) {
-    archiveManager = new ArchiveManager();
-  }
-
-  const isSupported = await archiveManager.isSupported(file);
-  if (!isSupported) {
-    setError("Please select a CBZ or CBR file.");
-    setLoading(false);
-    return;
-  }
-
-  clearError();
-  setLoading(true, "Processing archive...");
-
+export async function inspectComic(file: File, addThumbnail: boolean, signal?: AbortSignal) {
+  const archiveManager = new ArchiveManager();
+  const close = () => archiveManager.cleanup();
   try {
-    // 0. Check for duplicate before processing
-    const existingItem = await comicStorage.findDuplicate(file);
-    if (existingItem) {
-      logger.info(
-        "ComicProcessor",
-        `Duplicate found: ${existingItem.name}, skipping processing.`,
-      );
-
-      let comic = await comicStorage.getComicMetadata(existingItem.id);
-      if (comic) {
-        // Determine page count if not set (legacy)
-        if (!comic.totalPages) {
-          const pages = await archiveManager.openArchive(file);
-          comic.totalPages = pages.length;
-          comic.pages = cleanPages(pages);
-          await comicStorage.saveComicMetadata(comic);
-        }
-
-        await comicStorage.updateLastAccessed(existingItem.id, {
-          currentPage: comic.currentPage,
-          totalPages: comic.totalPages,
-        });
-
-        await loadComics();
-        setComic(comic, file);
-        logger.info("ComicProcessor", "Opening existing comic");
-        await goto(resolve("/reader"));
-        return;
-      }
-    }
-
-    logger.info("ComicProcessor", "New comic, processing...");
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", close, { once: true });
     const pages = await archiveManager.openArchive(file);
-    logger.info("ComicProcessor", `Loaded ${pages.length} pages from archive`);
-
-    if (pages.length === 0) {
-      throw new Error(
-        "No images found in archive. The file may be corrupted or use an unsupported RAR version.",
-      );
-    }
-
     let thumbnail: string | undefined;
-    if (pages.length > 0) {
+
+    if (addThumbnail) {
       try {
-        await archiveManager.loadPage(pages[0]);
-        if (pages[0].blob) {
-          logger.info("ComicProcessor", "Creating thumbnail...");
-          thumbnail = await createThumbnail(pages[0].blob);
-          logger.info("ComicProcessor", "Thumbnail created successfully");
-        }
-      } catch (err) {
-        logger.error("ComicProcessor", "Failed to create thumbnail", err);
+        const first = pages[0];
+        await archiveManager.loadPage(first);
+        if (first.blob) thumbnail = await createThumbnail(first.blob);
+      } catch (error) {
+        logger.warn("ComicProcessor", "Could not read the cover thumbnail", error);
       }
     }
 
-    const cleanedPages = cleanPages(pages);
-
-    // 1. Save File to File System (Root) - This handles the physical BLOB and Deduplication
-    const fsItem = await comicStorage.saveFile(file, { thumbnail });
-    logger.info("ComicProcessor", `Comic saved to FileSystem: ${fsItem.id}`);
-
-    // 2. Prepare Comic Metadata for Reader
-    const comic: ComicBook = {
-      id: fsItem.id,
-      title: file.name.replace(/\.(cbz|zip|cbr|rar)$/i, ""),
-      filename: file.name,
-      pages: cleanedPages,
-      currentPage: 0,
-      totalPages: pages.length,
-      lastRead: new Date(),
-      coverThumbnail: thumbnail,
+    signal?.throwIfAborted();
+    return {
+      pages: pages.map(({ filename, index }) => ({ filename, index })),
+      thumbnail,
     };
-
-    // 3. Save Metadata for Reading Progress
-    await comicStorage.saveComicMetadata(comic);
-
-    await loadComics();
-
-    setComic(comic, file);
-    logger.info("ComicProcessor", "Comic ready for reading");
-    await goto(resolve("/reader"));
-  } catch (error) {
-    logger.error("ComicProcessor", "Failed to process file", error);
-    setError(error instanceof Error ? error.message : "Failed to process file");
   } finally {
-    setLoading(false);
+    signal?.removeEventListener("abort", close);
+    close();
   }
+}
+
+function initialMetadata(
+  item: FileSystemItem,
+  pages: ComicBook["pages"],
+  thumbnail = item.thumbnail,
+): ComicBook {
+  return {
+    id: item.id,
+    contentHash: item.contentHash,
+    title: item.name.replace(/\.(cbz|zip|cbr|rar)$/i, ""),
+    filename: item.name,
+    pages,
+    currentPage: 0,
+    totalPages: pages.length,
+    coverThumbnail: thumbnail,
+  };
+}
+
+async function importFile(file: File) {
+  const existingItem = await comicStorage.findDuplicate(file);
+  if (existingItem) {
+    const metadata = await comicStorage.getComicMetadata(existingItem.id);
+    if (metadata?.totalPages && metadata.pages?.length) {
+      return { comic: metadata, existing: true };
+    }
+  }
+
+  const { pages, thumbnail } = await inspectComic(file, !existingItem);
+  const item = existingItem ?? (await comicStorage.saveFile(file, { thumbnail }));
+  const comic = await comicStorage.getOrCreateComicMetadata(
+    initialMetadata(item, pages, thumbnail ?? item.thumbnail),
+  );
+  return { comic, existing: Boolean(existingItem) };
+}
+
+async function openComic(comic: ComicBook, file: File) {
+  await comicStorage.updateLastAccessed(comic.id);
+  setComic(comic, file);
+  await goto(resolve("/reader"));
+}
+
+export async function openImportedComic(item: FileSystemItem): Promise<void> {
+  const file = await comicStorage.getFile(item.id);
+  if (!file) throw new Error("Comic data was not found in storage.");
+
+  let comic = await comicStorage.getComicMetadata(item.id);
+  if (!comic?.totalPages || !comic.pages?.length) {
+    const { pages } = await inspectComic(file, false);
+    comic = await comicStorage.getOrCreateComicMetadata(
+      initialMetadata(item, pages),
+    );
+  }
+
+  await openComic(comic, file);
+}
+
+async function importAndOpen(file: File, refreshLibrary: RefreshLibrary) {
+  const { comic } = await importFile(file);
+  await refreshLibrary();
+  await openComic(comic, file);
+}
+
+async function runImport(message: string, work: () => Promise<void>) {
+  if (importing) return;
+  importing = true;
+  clearError();
+  setLoading(true, message);
+  try {
+    await work();
+  } catch (error) {
+    logger.error("ComicProcessor", "Import failed", error);
+    const failure = error instanceof Error ? error.message : "Couldn't import the comic.";
+    setError(failure);
+    return failure;
+  } finally {
+    setDownloadProgress(null);
+    setLoading(false);
+    importing = false;
+  }
+}
+
+export async function handleFile(file: File, refreshLibrary: RefreshLibrary) {
+  return runImport("Processing archive…", () => importAndOpen(file, refreshLibrary));
+}
+
+export async function handleFiles(
+  files: File[],
+  refreshLibrary: RefreshLibrary,
+  onProgress: (current: number, total: number) => void,
+) {
+  if (files.length < 2) {
+    return files.length ? handleFile(files[0], refreshLibrary) : undefined;
+  }
+
+  return runImport("Importing comics…", async () => {
+    const results: BatchImportResult[] = [];
+    for (const [index, file] of files.entries()) {
+      onProgress(index + 1, files.length);
+      setLoading(true, "Importing comic " + (index + 1) + " of " + files.length + "…");
+      try {
+        const { existing } = await importFile(file);
+        results.push({
+          name: file.name,
+          status: existing ? "already-in-library" : "imported",
+        });
+      } catch (error) {
+        results.push({
+          name: file.name,
+          status: "failed",
+          message: error instanceof Error ? error.message : "Couldn't import this file.",
+        });
+      }
+    }
+
+    try {
+      await refreshLibrary();
+    } finally {
+      batchImportResults.set(results);
+    }
+  });
 }
 
 export async function handleUrlImport(
   url: string,
-  loadComics: () => Promise<void>,
+  refreshLibrary: RefreshLibrary,
 ) {
-  clearError();
-  setLoading(true, "Downloading...");
-  setDownloadProgress(null);
-
-  let response: Response;
-  try {
-    response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Request failed with status ${response.status}`);
+  return runImport("Downloading…", async () => {
+    let response: Response;
+    try {
+      response = await fetch(url);
+      if (!response.ok) {
+        throw new Error("Request failed with status " + response.status);
+      }
+    } catch (error) {
+      throw new Error(
+        "Couldn't download from that link. The site may not allow direct downloads.",
+        { cause: error },
+      );
     }
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to download from URL", err);
-    setError(
-      "Couldn't download from that link. The site may not allow direct downloads.",
-    );
-    setDownloadProgress(null);
-    setLoading(false);
-    return;
-  }
 
-  try {
-    const contentLengthHeader = response.headers.get("Content-Length");
-    const total = contentLengthHeader ? Number(contentLengthHeader) : null;
-    const contentType = response.headers.get("Content-Type") || "";
-
+    const declaredLength = Number(response.headers.get("Content-Length"));
+    const total = declaredLength > 0 && Number.isFinite(declaredLength) ? declaredLength : null;
     const reader = response.body?.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let loaded = 0;
-
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
+    try {
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
           chunks.push(Uint8Array.from(value));
-          loaded += value.length;
-          setDownloadProgress({
-            loaded,
-            total: total && !Number.isNaN(total) ? total : null,
-          });
+          loaded += value.byteLength;
+          setDownloadProgress({ loaded, total });
         }
       }
+    } catch (error) {
+      throw new Error("The download stopped before the file was complete.", {
+        cause: error,
+      });
+    } finally {
+      reader?.releaseLock();
     }
 
-    const blob = reader
-      ? new Blob(chunks, { type: contentType })
-      : await response.blob();
-    const filename = deriveFilenameFromUrl(url);
-    const file = new File([blob], filename, { type: blob.type });
+    const blob = reader ? new Blob(chunks) : await response.blob();
+    const format = await detectArchiveType(blob);
+    if (format === "unknown") {
+      throw new Error("The download is not a CBZ, CBR, ZIP, or RAR archive.");
+    }
 
+    const filename = deriveDownloadFilename(
+      response.url || url,
+      response.headers.get("Content-Disposition"),
+      format,
+    );
+    const type = format === "zip" ? "application/zip" : "application/vnd.rar";
     setDownloadProgress(null);
-    await handleFile(file, loadComics);
-  } catch (err) {
-    logger.error("ComicProcessor", "Failed to read downloaded file", err);
-    setError("Couldn't read the downloaded file.");
-    setDownloadProgress(null);
-    setLoading(false);
-  }
-}
-
-export function cleanupComicProcessor() {
-  if (archiveManager) {
-    archiveManager.cleanup();
-    archiveManager = null;
-  }
+    setLoading(true, "Processing archive…");
+    await importAndOpen(new File([blob], filename, { type }), refreshLibrary);
+  });
 }

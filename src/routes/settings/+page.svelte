@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import AppBar from '$lib/ui/AppBar.svelte';
 	import SiteFooter from '$lib/ui/SiteFooter.svelte';
@@ -43,7 +43,7 @@
 				quota: estimate.quota,
 				percentage: estimate.quota > 0 ? (usage / estimate.quota) * 100 : 0
 			};
-			hasLibrary = items.length > 0 || (await directoryService.getStoredFolder()) !== null;
+			hasLibrary = items.length > 0 || (await directoryService.getFolder()) !== null;
 		} catch (err) {
 			logger.error('Settings', 'Failed to read storage usage', err);
 		}
@@ -91,6 +91,7 @@
 	];
 
 	let draft = $state<Theme | null>(null);
+	let themeReady = $state(false);
 	let editMode = $state<'light' | 'dark'>('dark');
 	let importInput = $state<HTMLInputElement>();
 
@@ -109,14 +110,34 @@
 		if (draft) themeStore.preview(draft, editMode);
 	}
 
-	onMount(() => {
-		editMode = isDarkNow(get(themeStore).mode) ? 'dark' : 'light';
-		reseed();
-		previewNow();
-		void loadStorage();
+	$effect(() => {
+		if (themeReady && draft?.id !== activeTheme.id) {
+			draft = clone(activeTheme);
+			previewNow();
+		}
 	});
-	// Leaving settings: restore the active theme in the app's real mode.
-	onDestroy(() => themeStore.restore());
+
+	onMount(() => {
+		let mounted = true;
+		async function loadTheme() {
+			try {
+				await themeStore.init();
+			} catch (error) {
+				logger.error('Settings', 'Failed to load saved theme', error);
+			}
+			if (mounted) {
+				editMode = isDarkNow(get(themeStore).mode) ? 'dark' : 'light';
+				themeReady = true;
+			}
+		}
+		void loadTheme();
+		void loadStorage();
+		return () => {
+			mounted = false;
+			// Restore the active palette after leaving the editor preview.
+			themeStore.restore();
+		};
+	});
 
 	function selectTheme(t: Theme) {
 		themeStore.setActiveTheme(t.id);
@@ -300,28 +321,32 @@
 			</div>
 
 			<!-- Top: theme options -->
-			<div class="chips">
-				{#each themes as t (t.id)}
-					{@const palette = isDarkNow(themeState.mode) ? t.dark : t.light}
-					<button
-						type="button"
-						class="chip"
-						class:active={activeTheme.id === t.id}
-						onclick={() => selectTheme(t)}
-					>
-						<span class="sws">
-							{#each swatchKeys as k (k)}
-								<span class="sw" style="background:{palette[k]}"></span>
-							{/each}
-						</span>
-						<span class="nm">{t.name}</span>
-						<span class="tg">{PRESET_IDS.has(t.id) ? 'Preset' : 'Yours'}</span>
+			{#if themeReady}
+				<div class="chips">
+					{#each themes as t (t.id)}
+						{@const palette = isDarkNow(themeState.mode) ? t.dark : t.light}
+						<button
+							type="button"
+							class="chip"
+							class:active={activeTheme.id === t.id}
+							onclick={() => selectTheme(t)}
+						>
+							<span class="sws">
+								{#each swatchKeys as k (k)}
+									<span class="sw" style="background:{palette[k]}"></span>
+								{/each}
+							</span>
+							<span class="nm">{t.name}</span>
+							<span class="tg">{PRESET_IDS.has(t.id) ? 'Preset' : 'Yours'}</span>
+						</button>
+					{/each}
+					<button type="button" class="chip new" onclick={newTheme}>
+						<span class="nm">+ New</span>
 					</button>
-				{/each}
-				<button type="button" class="chip new" onclick={newTheme}>
-					<span class="nm">+ New</span>
-				</button>
-			</div>
+				</div>
+			{:else}
+				<p role="status">Loading themes…</p>
+			{/if}
 
 			<!-- Bottom: always-visible editor for the selected theme -->
 			{#if draft}

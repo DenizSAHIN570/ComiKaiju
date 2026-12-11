@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import { currentPageIndex, viewSettings, setPage } from '../store/session.js';
+	import { currentPageIndex, viewSettings } from '../store/session.js';
 	import type { ComicBook } from '../../types/comic.js';
 	import type { FilterConfig } from '$lib/store/filterStore';
 	import { FilterEngine } from '$lib/services/filterEngine.js';
 	import { logger } from '$lib/services/logger';
+	import { shouldIgnoreReaderShortcut } from '$lib/reader/readerKeyboard';
 
 	const MIN_ZOOM = 0.5;
 	const MAX_ZOOM = 4;
@@ -19,7 +20,11 @@
 
 	let pageUrls: (string | null | 'loading' | 'error')[] = Array(comic.totalPages).fill(null);
 	// Cached raw page blobs so the filter can be (re)applied without re-extracting.
-	let rawBlobs: (Blob | undefined)[] = Array(comic.totalPages).fill(undefined);
+	const rawBlobs: (Blob | undefined)[] = Array(comic.totalPages).fill(undefined);
+	const renderVersions: number[] = Array(comic.totalPages).fill(0);
+	let filterVersion = 0;
+	let disposed = false;
+	let toolbarScrollTop: number | null = null;
 
 	let lazyObserver: IntersectionObserver;
 	let progressObserver: IntersectionObserver;
@@ -38,7 +43,7 @@
 		const z = $viewSettings.zoomLevel;
 		switch ($viewSettings.fitMode) {
 			case 'fit-height':
-				return `height:${z * 100}vh;width:auto;max-width:none;`;
+				return `height:${z * 100}dvh;height:${z * 100}cqh;width:auto;max-width:none;`;
 			case 'original':
 				return `width:auto;height:auto;max-width:none;zoom:${z};`;
 			default:
@@ -59,7 +64,7 @@
 	}
 
 	// Re-render already-loaded pages when the active filter changes.
-	$: if (customFilterConfig !== undefined) applyFilterToLoaded();
+	$: void applyFilterToLoaded(customFilterConfig);
 
 	// Pinch-to-zoom state — internal bookkeeping, never read reactively, so a
 	// plain Map is intentional (no need for svelte/reactivity's SvelteMap).
@@ -69,9 +74,12 @@
 	let pinchStartDistance = 0;
 	let pinchStartZoom = 1;
 
-	function scrollToPage(index: number, behavior: ScrollBehavior = 'smooth') {
+	export function goToPage(index: number) {
 		const el = container.querySelector(`[data-index="${index}"]`);
-		el?.scrollIntoView({ behavior, block: 'start' });
+		if (!el) return;
+		el.scrollIntoView({ behavior: 'instant', block: 'start', inline: 'nearest' });
+		toolbarScrollTop = container.scrollTop;
+		currentPageIndex.set(index);
 	}
 
 	async function loadPage(index: number) {
@@ -82,10 +90,11 @@
 
 		try {
 			const blob = await onExtractPage(index);
+			if (disposed) return;
 			rawBlobs[index] = blob;
-			pageUrls[index] = await renderPage(blob);
-			pageUrls = pageUrls;
+			await updatePageUrl(index, blob, customFilterConfig);
 		} catch (err) {
+			if (disposed) return;
 			logger.error('ScrollViewer', `Failed to load page ${index}`, err);
 			pageUrls[index] = 'error';
 			pageUrls = pageUrls;
@@ -94,8 +103,8 @@
 
 	// Produce the display URL for a page blob, applying the active filter (via an
 	// offscreen canvas) when one is set. Falls back to the raw blob on any failure.
-	async function renderPage(blob: Blob): Promise<string> {
-		if (!customFilterConfig) {
+	async function renderPage(blob: Blob, config: FilterConfig | null): Promise<string> {
+		if (!config) {
 			return URL.createObjectURL(blob);
 		}
 
@@ -109,9 +118,12 @@
 				bitmap.close();
 				return URL.createObjectURL(blob);
 			}
-			ctx.drawImage(bitmap, 0, 0);
-			bitmap.close();
-			filterEngine.applyFilter(ctx, customFilterConfig);
+			try {
+				ctx.drawImage(bitmap, 0, 0);
+			} finally {
+				bitmap.close();
+			}
+			filterEngine.applyFilter(ctx, config);
 			const filtered = await new Promise<Blob | null>((resolve) =>
 				canvas.toBlob(resolve, 'image/jpeg', 0.92)
 			);
@@ -122,20 +134,28 @@
 		}
 	}
 
-	// Rebuild display URLs for all loaded pages after a filter change, revoking
-	// the previous URLs so nothing leaks.
-	async function applyFilterToLoaded() {
+	async function updatePageUrl(index: number, blob: Blob, config: FilterConfig | null) {
+		const version = ++renderVersions[index];
+		const next = await renderPage(blob, config);
+		if (disposed || version !== renderVersions[index] || config !== customFilterConfig) {
+			URL.revokeObjectURL(next);
+			return;
+		}
+		releasePageUrl(pageUrls[index]);
+		pageUrls[index] = next;
+	}
+
+	function releasePageUrl(url: string | null) {
+		if (url && url !== 'loading' && url !== 'error') URL.revokeObjectURL(url);
+	}
+
+	async function applyFilterToLoaded(config: FilterConfig | null) {
+		const version = ++filterVersion;
 		for (let i = 0; i < rawBlobs.length; i++) {
 			const raw = rawBlobs[i];
 			if (!raw) continue;
-
-			const previous = pageUrls[i];
-			const next = await renderPage(raw);
-			if (typeof previous === 'string' && previous !== 'loading' && previous !== 'error') {
-				URL.revokeObjectURL(previous);
-			}
-			pageUrls[i] = next;
-			pageUrls = pageUrls;
+			if (disposed || version !== filterVersion) return;
+			await updatePageUrl(i, raw, config);
 		}
 	}
 
@@ -164,6 +184,7 @@
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (shouldIgnoreReaderShortcut(event)) return;
 		switch (event.key) {
 			case 'ArrowUp':
 				event.preventDefault();
@@ -277,8 +298,12 @@
 					}
 				}
 
+				// Preserve an explicit page choice when short pages share the viewport.
+				if (toolbarScrollTop === container.scrollTop) return;
+				toolbarScrollTop = null;
+
 				let bestIndex = -1;
-				let bestRatio = -1;
+				let bestRatio = 0;
 				for (const [index, ratio] of ratioMap) {
 					if (ratio > bestRatio) {
 						bestRatio = ratio;
@@ -287,7 +312,7 @@
 				}
 
 				if (bestIndex >= 0) {
-					setPage(bestIndex);
+					currentPageIndex.set(bestIndex);
 				}
 			},
 			{ threshold: [0, 0.5, 1] }
@@ -307,18 +332,15 @@
 		container.addEventListener('pointerup', handlePointerUp);
 		container.addEventListener('pointercancel', handlePointerUp);
 
-		scrollToPage($currentPageIndex, 'auto');
+		goToPage($currentPageIndex);
 	});
 
 	onDestroy(() => {
+		disposed = true;
 		lazyObserver?.disconnect();
 		progressObserver?.disconnect();
 
-		for (const url of pageUrls) {
-			if (url && url !== 'loading' && url !== 'error') {
-				URL.revokeObjectURL(url);
-			}
-		}
+		for (const url of pageUrls) releasePageUrl(url);
 
 		stopScroll();
 		window.removeEventListener('keydown', handleKeydown);
@@ -362,8 +384,9 @@
 <style>
 	.scroll-viewer {
 		overflow-y: auto;
-		height: 100vh;
-		width: 100vw;
+		height: 100%;
+		width: 100%;
+		container-type: size;
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		position: relative;

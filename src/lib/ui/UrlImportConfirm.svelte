@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { modal } from "$lib/ui/modal";
+
   interface Props {
     url: string;
     onConfirm: () => void;
@@ -6,31 +8,35 @@
   }
 
   let { url, onConfirm, onCancel }: Props = $props();
+  let dialog = $state<HTMLDialogElement>();
+
+  function closeThen(callback: () => void) {
+    dialog?.close();
+    callback();
+  }
 </script>
 
-<div class="url-import-overlay" role="dialog" aria-modal="true" aria-label="Confirm import from URL">
-  <div class="url-import-card">
-    <h3>Import comic from link?</h3>
-    <p class="url-import-url">{url}</p>
-    <div class="url-import-actions">
-      <button class="url-import-cancel" onclick={onCancel}>Cancel</button>
-      <button class="url-import-confirm" onclick={onConfirm}>Download & Open</button>
-    </div>
+<dialog
+  class="url-import-card"
+  bind:this={dialog}
+  use:modal
+  aria-labelledby="url-import-title"
+  oncancel={(event) => {
+    event.preventDefault();
+    closeThen(onCancel);
+  }}
+>
+  <h3 id="url-import-title">Import comic from link?</h3>
+  <p class="url-import-url">{url}</p>
+  <div class="url-import-actions">
+    <button type="button" class="url-import-cancel" onclick={() => closeThen(onCancel)}>Cancel</button>
+    <button type="button" class="url-import-confirm" onclick={() => closeThen(onConfirm)}>Download & Open</button>
   </div>
-</div>
+</dialog>
 
 <style>
-  .url-import-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+  .url-import-card::backdrop {
     background: color-mix(in srgb, var(--color-text-main) 70%, transparent);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 9999;
     backdrop-filter: blur(2px);
   }
 
@@ -39,8 +45,9 @@
     color: var(--color-text-main);
     border-radius: 12px;
     padding: 1.5rem;
-    max-width: 90vw;
-    width: 420px;
+    margin: auto;
+    width: min(420px, calc(100% - 32px));
+    border: 1px solid var(--color-border);
     box-shadow:
       0 10px 25px -5px color-mix(in srgb, var(--color-text-main) 10%, transparent),
       0 8px 10px -6px color-mix(in srgb, var(--color-text-main) 10%, transparent);
@@ -64,12 +71,14 @@
   .url-import-actions {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 0.75rem;
   }
 
   .url-import-cancel,
   .url-import-confirm {
     padding: 0.5rem 1rem;
+    min-height: 44px;
     border-radius: 6px;
     border: none;
     cursor: pointer;

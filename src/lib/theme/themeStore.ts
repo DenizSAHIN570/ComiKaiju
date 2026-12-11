@@ -81,7 +81,7 @@ function createThemeStore() {
     meta: {},
   });
   const { subscribe, set, update } = store;
-  let initialized = false;
+  let initialization: Promise<void> | null = null;
 
   function render(state: State) {
     applyTheme(getActiveTheme(state), state.mode);
@@ -94,21 +94,24 @@ function createThemeStore() {
   return {
     subscribe,
     async init() {
-      if (!browser || initialized) return;
-      initialized = true;
-      const [mode, activeThemeId, userThemes, meta] = await Promise.all([
+      if (!browser) return;
+      initialization ??= Promise.all([
         themeStorage.getMode(),
         themeStorage.getActiveThemeId(),
         themeStorage.getThemes(),
         themeStorage.getThemeMeta(),
-      ]);
-      const state = { mode, activeThemeId, userThemes, meta };
-      set(state);
-      render(state);
-      logger.info(
-        "ThemeStore",
-        `Initialized mode=${mode} theme=${activeThemeId}`,
-      );
+      ])
+        .then(([mode, activeThemeId, userThemes, meta]) => {
+          const state = { mode, activeThemeId, userThemes, meta };
+          set(state);
+          render(state);
+          logger.info("ThemeStore", `Initialized mode=${mode} theme=${activeThemeId}`);
+        })
+        .catch((error) => {
+          initialization = null;
+          throw error;
+        });
+      return initialization;
     },
     setMode(mode: ThemeMode) {
       update((s) => {

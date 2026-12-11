@@ -44,11 +44,9 @@ export const error = writable<AppError | null>(null);
 
 // Helper functions
 export function setComic(comic: ComicBook, file?: File) {
+  currentFile.set(file ?? null);
   currentComic.set(comic);
   currentPageIndex.set(comic.currentPage || 0);
-  if (file) {
-    currentFile.set(file);
-  }
 }
 
 export function setPage(index: number) {

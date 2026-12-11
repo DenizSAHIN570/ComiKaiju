@@ -16,7 +16,9 @@ export interface ComicBook {
   pages: ComicPage[];
   currentPage: number;
   totalPages: number;
-  lastRead: Date;
+  lastRead?: Date;
+  contentHash?: string;
+  linkedSource?: LinkedComicSource;
   coverThumbnail?: string; // Base64 encoded thumbnail
   lastReadThumbnail?: string; // data URL of the last-read page (Continue-band background)
 
@@ -43,6 +45,23 @@ export interface FileSystemItem {
   thumbnail?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface LinkedComic {
+  folderId: string;
+  path: string;
+  name: string;
+  size?: number;
+  lastModified?: number;
+  totalPages?: number;
+  thumbnail?: string;
+}
+
+export interface LinkedComicSource {
+  folderId: string;
+  path: string;
+  size: number;
+  lastModified: number;
 }
 
 export interface BlobRecord {

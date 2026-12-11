@@ -1,379 +1,307 @@
-
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { get } from 'svelte/store';
-	import { currentComic, currentPageIndex, isLoading, error, currentFile, setError } from '$lib/store/session.js';
+	import { currentComic, currentFile, currentPageIndex } from '$lib/store/session.js';
 	import ArchiveManager from '$lib/archive/archiveManager.js';
 	import ReaderShell from '$lib/ui/ReaderShell.svelte';
-	import type { ComicBook } from '../../types/comic.js';
 	import { comicStorage } from '$lib/storage/comicStorage.js';
 	import { logger } from '$lib/services/logger';
 	import { createThumbnail } from '$lib/services/comicProcessor';
+	import { calculateHash } from '$lib/utils/hash';
+	import type { ComicBook } from '../../types/comic.js';
 
-	let archiveManager: ArchiveManager;
-	let comic: ComicBook | null = null;
+	let comic = $state.raw<ComicBook | null>(null);
+	let libraryComic = $derived(comic?.id.startsWith('local:') ?? false);
+	let returnRoute = $derived.by(() => {
+		if (!libraryComic || page.state.readerReturnHome) return '/' as const;
+		const fragment = page.state.readerLibraryFragment;
+		return fragment?.startsWith('#')
+			? (`/library#${fragment.slice(1)}` as const)
+			: ('/library' as const);
+	});
+	let status = $state<'loading' | 'ready' | 'failed'>('loading');
+	let failureMessage = $state('');
+	let replacementInput = $state<HTMLInputElement>();
 	let file: File | null = null;
-	let archiveReady = false;
+	let archiveManager: ArchiveManager | undefined;
+	let openAttempt = 0;
+	let unsubscribePage: (() => void) | undefined;
+	let latestProgressWrite = Promise.resolve();
+	let exitThumbnailSaved = false;
+	// In-flight extraction promises are only read by other extraction requests.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const pendingPages = new Map<number, Promise<Blob>>();
 
-	const unsubscribeComic = currentComic.subscribe((value) => {
-		comic = value;
-	});
-
-	const unsubscribeFile = currentFile.subscribe((value) => {
-		file = value;
-	});
-
-	const unsubscribePage = currentPageIndex.subscribe(async (pageIndex) => {
-		if (comic && pageIndex !== undefined) {
-			comic.currentPage = pageIndex;
-			comic.lastRead = new Date();
-			try {
-				await comicStorage.saveComicMetadata(structuredCloneComic(comic));
-				await comicStorage.updateProgress(comic.id, pageIndex, comic.totalPages);
-			} catch (saveError) {
-				logger.error('Reader', 'Failed to save reading position', saveError);
-			}
-		}
-	});
-
-	onMount(async () => {
-		archiveManager = new ArchiveManager();
-		await comicStorage.init();
+	onMount(() => {
+		comic = get(currentComic);
+		file = get(currentFile);
 
 		if (!comic) {
-			await goto(resolve('/'));
+			void goto(resolve('/'));
 			return;
 		}
 
-		if (file && comic) {
-			try {
-				const isSupported = await archiveManager.isSupported(file);
-				if (!isSupported) {
-					throw new Error('Unsupported file format');
-				}
-
-				const pages = await archiveManager.openArchive(file);
-				comic.pages = pages;
-				comic.totalPages = pages.length;
-				currentComic.set(comic);
-
-				archiveReady = true;
-				logger.info('Reader', `Loaded ${pages.length} pages from ${await archiveManager.getFileType(file)} archive`);
-			} catch (e) {
-				logger.error('Reader', 'Failed to load archive', e);
-				requestFileReload();
-			}
-		} else if (comic && !file) {
-			requestFileReload();
-		}
+		void loadArchive();
 	});
 
 	onDestroy(() => {
-		void saveProgress().finally(() => {
-			if (archiveManager) {
-				archiveManager.cleanup();
-			}
-		});
-		unsubscribeComic();
-		unsubscribeFile();
-		unsubscribePage();
+		openAttempt++;
+		unsubscribePage?.();
+		if (!exitThumbnailSaved) void saveReadingThumbnail();
+		archiveManager?.cleanup();
+		archiveManager = undefined;
+		pendingPages.clear();
 	});
 
-async function saveProgress(): Promise<void> {
-	if (!comic) return;
-	const pageIndex = get(currentPageIndex);
-	comic.currentPage = pageIndex;
-	comic.lastRead = new Date();
-	const totalPages = comic.totalPages || comic.pages?.length || 0;
-	try {
-		const pageBlob = await onExtractPage(pageIndex);
-		if (pageBlob) comic.lastReadThumbnail = await createThumbnail(pageBlob, 640, 960);
-	} catch (e) {
-		logger.warn('Reader', 'Failed to capture last-read page thumbnail', e);
-	}
-	try {
-		await comicStorage.saveComicMetadata(structuredCloneComic(comic));
-		await comicStorage.updateProgress(comic.id, pageIndex, totalPages);
-	} catch (error) {
-		logger.error('Reader', 'Failed to persist reading progress', error);
-	}
-}
+	async function loadArchive(replacement?: File) {
+		const selectedComic = comic;
+		if (!selectedComic) return;
 
-function structuredCloneComic(comic: ComicBook): ComicBook {
-	return {
-		...comic,
-		pages: comic.pages.map((page) => ({
-			index: page.index,
-			filename: page.filename,
-			blob: undefined,
-			url: undefined
-		}))
-	};
-}
+		const attempt = ++openAttempt;
+		status = 'loading';
+		failureMessage = '';
+		unsubscribePage?.();
+		unsubscribePage = undefined;
+		archiveManager?.cleanup();
+		archiveManager = undefined;
+		pendingPages.clear();
 
-	async function onExtractPage(index: number): Promise<Blob> {
-		if (!archiveManager || !comic) {
-			throw new Error('Archive manager or comic not available');
-		}
-		
-		// Check cache first
+		let manager: ArchiveManager | undefined;
 		try {
-			const cachedBlob = await comicStorage.getPageBlob(comic.id, index);
-			if (cachedBlob) {
-				return cachedBlob;
+			const source = replacement ?? file ?? (await comicStorage.getFile(selectedComic.id));
+			if (!source) {
+				throw new Error('The comic file is unavailable. Choose the original archive to continue.');
 			}
+			if (replacement) {
+				const expectedHash =
+					selectedComic.contentHash ?? (await comicStorage.getItem(selectedComic.id))?.contentHash;
+				if (!expectedHash || (await calculateHash(replacement)) !== expectedHash) {
+					throw new Error('This file differs from the original archive. Choose the original file to resume.');
+				}
+			}
+			if (attempt !== openAttempt) return;
+
+			manager = new ArchiveManager();
+			archiveManager = manager;
+			const pages = await manager.openArchive(source);
+			if (attempt !== openAttempt) return;
+
+			const savedPage = get(currentPageIndex);
+			const pageIndex = Number.isSafeInteger(savedPage)
+				? Math.min(pages.length - 1, Math.max(0, savedPage))
+				: 0;
+			const openedComic = {
+				...selectedComic,
+				pages,
+				totalPages: pages.length,
+				currentPage: pageIndex
+			};
+
+			comic = openedComic;
+			file = source;
+			currentFile.set(source);
+			currentPageIndex.set(pageIndex);
+			status = 'ready';
+			unsubscribePage = currentPageIndex.subscribe((index) => {
+				openedComic.currentPage = index;
+				latestProgressWrite = comicStorage
+					.updateProgress(openedComic.id, index, openedComic.totalPages)
+					.catch((error) => logger.error('Reader', 'Failed to save reading position', error));
+			});
 		} catch (error) {
-			logger.warn('Reader', 'Failed to get cached page', error);
+			manager?.cleanup();
+			if (attempt !== openAttempt) return;
+			archiveManager = undefined;
+			logger.error('Reader', 'Failed to load archive', error);
+			failureMessage = error instanceof Error ? error.message : 'The archive could not be opened.';
+			status = 'failed';
 		}
-		
-		// Get the page from comic pages array
-		const page = comic.pages[index];
-		if (!page) {
-			throw new Error(`Page ${index} not found`);
-		}
-		
-		// Load page if not already loaded
-		if (!page.blob) {
-			await archiveManager.loadPage(page);
-		}
-		
-		if (!page.blob) {
-			throw new Error(`Failed to load page ${index}`);
-		}
-		
-		// Cache the extracted page
+	}
+
+	async function saveReadingThumbnail() {
+		if (status !== 'ready' || !comic) return;
+
+		const { id, pages } = comic;
+		const index = get(currentPageIndex);
+		const loadedBlob = pages[index]?.blob;
+
 		try {
-			await comicStorage.savePageBlob(comic.id, index, page.blob);
+			await latestProgressWrite;
+			const blob = loadedBlob ?? (libraryComic ? null : await comicStorage.getPageBlob(id, index));
+			if (!blob) return;
+			const thumbnail = await createThumbnail(blob, 640, 960);
+			await comicStorage.saveProgressThumbnail(id, index, thumbnail);
 		} catch (error) {
-			logger.warn('Reader', 'Failed to cache page', error);
+			logger.warn('Reader', 'Failed to save last-read page thumbnail', error);
 		}
-		
+	}
+
+	function onExtractPage(index: number): Promise<Blob> {
+		const manager = archiveManager;
+		const activeComic = comic;
+		if (!manager || !activeComic) {
+			return Promise.reject(new Error('No comic archive is open.'));
+		}
+
+		const pending = pendingPages.get(index);
+		if (pending) return pending;
+
+		const extraction = extractPage(manager, activeComic, index).finally(() => {
+			if (pendingPages.get(index) === extraction) pendingPages.delete(index);
+		});
+		pendingPages.set(index, extraction);
+		return extraction;
+	}
+
+	async function extractPage(manager: ArchiveManager, activeComic: ComicBook, index: number) {
+		const page = activeComic.pages[index];
+		if (!page) throw new Error('Comic page not found.');
+		if (page.blob) return page.blob;
+
+		const cachePages = !activeComic.id.startsWith('local:');
+		if (cachePages) {
+			try {
+				const cachedBlob = await comicStorage.getPageBlob(activeComic.id, index);
+				if (cachedBlob) return cachedBlob;
+			} catch (error) {
+				logger.warn('Reader', 'Failed to get cached page', error);
+			}
+		}
+
+		if (manager !== archiveManager) throw new Error('The comic archive is closed.');
+		await manager.loadPage(page);
+		if (!page.blob) throw new Error('Failed to extract the comic page.');
+
+		if (cachePages) {
+			try {
+				await comicStorage.savePageBlob(activeComic.id, index, page.blob);
+			} catch (error) {
+				logger.warn('Reader', 'Failed to cache page', error);
+			}
+		}
+
 		return page.blob;
 	}
-	
-	async function handleFileReload(event: Event) {
-		const input = event.target as HTMLInputElement;
-		const selectedFile = input.files?.[0];
-		
-		if (selectedFile && comic) {
-			// Verify this is the same file
-			const expectedId = `${selectedFile.name}-${selectedFile.size}`;
-			if (expectedId === comic.id) {
-				// Update the store with the new file
-				currentFile.set(selectedFile);
-				
-				// Reload the archive
-				try {
-					await archiveManager.openArchive(selectedFile);
-					archiveReady = true;
-					// Hide the file reload dialog
-					const dialog = document.getElementById('file-reload-dialog');
-					if (dialog) {
-						dialog.style.display = 'none';
-					}
-				} catch (error) {
-					logger.error('Reader', 'Failed to reload archive', error);
-					setError('Failed to reload archive', 'error');
-				}
-			} else {
-				alert('This doesn\'t appear to be the same file. Please select the correct file.');
-			}
-		}
-		
-		// Reset input
-		input.value = '';
-	}
 
-	function requestFileReload() {
-		// Show file reload dialog
-		setTimeout(() => {
-			const dialog = document.getElementById('file-reload-dialog');
-			if (dialog) {
-				dialog.style.display = 'flex';
-			}
-		}, 100);
+	function handleFileReload(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const chosenFile = input.files?.[0];
+		input.value = '';
+		if (chosenFile) void loadArchive(chosenFile);
 	}
 
 	async function exitReader() {
-		await saveProgress();
-		await goto(resolve('/'));
+		await saveReadingThumbnail();
+		exitThumbnailSaved = true;
+		await goto(resolve(returnRoute));
 	}
 </script>
 
 <svelte:head>
-	<title>{comic?.title || 'Reading'} - ComiKaiju</title>
-	<meta name="description" content="Read your comic books in an immersive, offline-first browser-based reader. Enjoy your CBZ/CBR collection with optimal performance." />
+	<title>{comic?.title ?? 'Reading'} - ComiKaiju</title>
+	<meta name="description" content="Read your comic books in ComiKaiju’s offline reader." />
 </svelte:head>
 
-{#if $error}
-	<div class="error-overlay">
-		<div class="error-content">
-			<h2>Error</h2>
-			<p>{$error.message}</p>
-			<button on:click={exitReader}>Go Home</button>
-		</div>
-	</div>
-{/if}
-
-{#if $isLoading}
-	<div class="loading-overlay">
-		<div class="loading-content">
-			<div class="loading-spinner"></div>
-			<p>Loading...</p>
-		</div>
-	</div>
-{/if}
-
-{#if comic && file && archiveReady}
+{#if comic && status === 'ready'}
 	<ReaderShell {comic} {onExtractPage} onExit={exitReader} />
-{:else if comic && file && !archiveReady}
-	<div class="loading-overlay">
-		<div class="loading-content">
-			<div class="loading-spinner"></div>
-			<p>Loading archive...</p>
-		</div>
-	</div>
-{:else if comic}
-	<!-- File reload dialog -->
-	<div id="file-reload-dialog" class="file-reload-overlay">
-		<div class="file-reload-content">
-			<h2>File Required</h2>
-			<p>Please select the comic file to continue reading:</p>
-			<p><strong>{comic.filename}</strong></p>
-			<div class="file-reload-actions">
-				<input
-					type="file"
-					accept=".cbz,.cbr"
-					on:change={handleFileReload}
-					id="file-reload-input"
-				/>
-				<label for="file-reload-input" class="file-select-button">
-					Select File
-				</label>
-				<button on:click={exitReader} class="cancel-button">
-					Cancel
-				</button>
-			</div>
-			<small>
-				Due to browser security limitations, you need to re-select the file each time.
-			</small>
-		</div>
-	</div>
 {:else}
-	<!-- No comic - redirect to home -->
-	<div class="no-comic">
-		<p>No comic selected.</p>
-		<button on:click={exitReader}>Go Home</button>
+	<div class="reader-state">
+		<section class="state-panel">
+			{#if !comic}
+				<h1>No comic selected</h1>
+				<a href={resolve('/')}>Go Home</a>
+			{:else if status === 'loading'}
+				<div role="status">
+					<div class="spinner" aria-hidden="true"></div>
+					<p>Opening {comic.title}…</p>
+				</div>
+				<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
+			{:else}
+				<h1>Couldn’t open this comic</h1>
+				<p role="alert">{failureMessage}</p>
+				<div class="actions">
+					<button type="button" onclick={() => loadArchive()}>Retry</button>
+					<button type="button" onclick={() => replacementInput?.click()}>Choose archive</button>
+				<a href={resolve(returnRoute)}>{returnRoute === '/' ? 'Go Home' : 'Back to Library'}</a>
+				</div>
+				<input type="file" hidden bind:this={replacementInput} onchange={handleFileReload} />
+			{/if}
+		</section>
 	</div>
 {/if}
 
 <style>
-	.error-overlay,
-	.loading-overlay,
-	.file-reload-overlay {
-		position: fixed;
-		top: 0;
-		left: 0;
-		width: 100vw;
-		height: 100vh;
-		background: color-mix(in srgb, #000 90%, transparent);
+	.reader-state {
+		display: grid;
+		place-items: center;
+		min-height: 100dvh;
+		padding: 1rem;
+		color: var(--color-text-main);
+	}
+
+	.state-panel {
+		width: min(100%, 28rem);
+		padding: 1.5rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.75rem;
+		background: var(--color-bg-surface);
+		text-align: center;
+	}
+
+	h1 {
+		margin: 0 0 0.75rem;
+		font-size: 1.25rem;
+	}
+
+	p {
+		margin: 0 0 1rem;
+		overflow-wrap: anywhere;
+	}
+
+	.actions {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.5rem;
+	}
+
+	button,
+	a {
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		z-index: 1000;
-		color: white;
+		min-height: 2.75rem;
+		padding: 0.45rem 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.4rem;
+		background: var(--color-bg-main);
+		color: inherit;
+		text-decoration: none;
+		cursor: pointer;
 	}
-	
-	.error-content,
-	.loading-content,
-	.file-reload-content {
-		text-align: center;
-		background: var(--color-bg-secondary);
-		padding: 2rem;
-		border-radius: 8px;
-		max-width: 400px;
-		width: 90%;
-	}
-	
-	.loading-spinner {
-		width: 40px;
-		height: 40px;
-		border: 4px solid var(--color-border);
-		border-top: 4px solid var(--color-primary);
-		border-radius: 50%;
-		animation: spin 1s linear infinite;
+
+	.spinner {
+		width: 2rem;
+		height: 2rem;
 		margin: 0 auto 1rem;
+		border: 3px solid var(--color-border);
+		border-top-color: var(--color-primary);
+		border-radius: 50%;
+		animation: spin 0.9s linear infinite;
 	}
-	
+
 	@keyframes spin {
-		0% { transform: rotate(0deg); }
-		100% { transform: rotate(360deg); }
+		to {
+			transform: rotate(360deg);
+		}
 	}
-	
-	.file-reload-actions {
-		margin: 1.5rem 0;
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-	
-	#file-reload-input {
-		display: none;
-	}
-	
-	.file-select-button {
-		background: var(--color-primary);
-		color: white;
-		padding: 0.75rem 1.5rem;
-		border: none;
-		border-radius: 4px;
-		cursor: pointer;
-		font-size: 1rem;
-		display: inline-block;
-		text-align: center;
-	}
-	
-	.file-select-button:hover {
-		background: var(--color-primary-hover);
-	}
-	
-	.cancel-button {
-		background: var(--color-text-muted);
-		color: white;
-		padding: 0.75rem 1.5rem;
-		border: none;
-		border-radius: 4px;
-		cursor: pointer;
-		font-size: 1rem;
-	}
-	
-	.cancel-button:hover {
-		background: var(--color-text-secondary);
-	}
-	
-	.no-comic {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		height: 100vh;
-		background: var(--color-bg-secondary);
-		color: white;
-	}
-	
-	button {
-		background: var(--color-primary);
-		color: white;
-		padding: 0.75rem 1.5rem;
-		border: none;
-		border-radius: 4px;
-		cursor: pointer;
-		margin-top: 1rem;
-	}
-	
-	button:hover {
-		background: var(--color-primary-hover);
+
+	@media (prefers-reduced-motion: reduce) {
+		.spinner {
+			animation: none;
+		}
 	}
 </style>

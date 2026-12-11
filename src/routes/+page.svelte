@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { comicStorage } from '$lib/storage/comicStorage.js';
-	import { setLoading, setError, setComic } from '$lib/store/session.js';
-	import { handleUrlImport, isHttpUrl } from '$lib/services/comicProcessor.js';
+	import { clearError, setComic, setLoading, setError } from '$lib/store/session.js';
+	import { handleUrlImport, isHttpUrl, openImportedComic } from '$lib/services/comicProcessor.js';
 	import { logger } from '$lib/services/logger';
-	import { directoryService } from '$lib/services/directoryService';
-	import ArchiveManager from '$lib/archive/archiveManager.js';
+	import { directoryService, type LinkedFolder } from '$lib/services/directoryService';
+	import { calculateHash } from '$lib/utils/hash';
+	import { readingTimestamp } from '$lib/storage/progressBackup';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { ComicBook, FileSystemItem } from '../types/comic';
+	import type { ComicBook, FileSystemItem, LinkedComic } from '../types/comic';
 	import AppBar from '$lib/ui/AppBar.svelte';
 	import ContinueBand from '$lib/ui/ContinueBand.svelte';
 	import ComicShelf from '$lib/ui/ComicShelf.svelte';
@@ -19,10 +20,31 @@
 	import HeroCoverWall from '$lib/ui/HeroCoverWall.svelte';
 	import UrlImportConfirm from '$lib/ui/UrlImportConfirm.svelte';
 
+	type RecentImport = FileSystemItem & { kind: 'imported'; metadata?: ComicBook };
+	type RecentLink = {
+		kind: 'linked';
+		entry: LinkedComic;
+		metadata: ComicBook;
+		id: string;
+		name: string;
+		size?: number;
+		thumbnail?: string;
+		updatedAt?: number;
+		canDelete: false;
+	};
+
 	let addOpen = $state(false);
 	let pendingImportUrl = $state<string | null>(null);
-	let recentComics = $state<(FileSystemItem & { metadata?: ComicBook })[]>([]);
-	let hasSyncedFolder = $state(false);
+	let recentImports = $state.raw<RecentImport[]>([]);
+	let recentLinks = $state.raw<RecentLink[]>([]);
+	let linkedFolder = $state.raw<LinkedFolder | null>(null);
+	let resumePicker = $state<HTMLInputElement>();
+	let pendingResume: RecentLink | undefined;
+	const folderName = $derived(linkedFolder?.name ?? null);
+	const recentComics = $derived([...recentImports, ...recentLinks].sort((a, b) =>
+		(readingTimestamp(b.metadata?.lastRead) ?? -1) - (readingTimestamp(a.metadata?.lastRead) ?? -1) ||
+		(b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+	).slice(0, 12));
 
 	onMount(async () => {
 		const urlParam = new URL(window.location.href).searchParams.get('url');
@@ -35,9 +57,7 @@
 
 		try {
 			await comicStorage.init();
-			await loadComics();
-			// Library stays reachable if a folder is synced, even with nothing imported.
-			hasSyncedFolder = (await directoryService.getStoredFolder()) !== null;
+			await Promise.all([loadComics(), loadFolder()]);
 		} catch (error) {
 			logger.error('Home', 'Failed to initialize', error);
 			setError('Failed to initialize application', 'error');
@@ -46,77 +66,95 @@
 
 	async function loadComics() {
 		try {
-			const files = await comicStorage.getRecentFiles(12);
-
-			recentComics = await Promise.all(
-				files.map(async (file) => {
-					const metadata = await comicStorage.getComicMetadata(file.id);
-					return {
-						...file,
-						metadata: metadata || undefined
-					};
-				})
-			);
+			recentImports = (await comicStorage.getRecentComics()).map(item => ({ ...item, kind: 'imported' }));
 		} catch (err) {
 			logger.error('Home', 'Failed to load comics', err);
 		}
 	}
 
-	async function openRecentComic(item: FileSystemItem & { metadata?: ComicBook }) {
+	async function loadFolder() {
+		const folder = await directoryService.getFolder();
+		linkedFolder = folder;
+		recentLinks = folder ? (await comicStorage.getRecentLinkedComics(folder.id)).map(({ entry, metadata }) => ({
+			kind: 'linked',
+			entry,
+			metadata,
+			id: metadata.id,
+			name: entry.name,
+			size: entry.size,
+			thumbnail: entry.thumbnail,
+			updatedAt: entry.lastModified,
+			canDelete: false
+		})) : [];
+	}
+
+	async function openLinkedFolder() {
+		addOpen = false;
+		await goto(resolve('/library'));
+	}
+
+	async function openRecentComic(item: RecentImport) {
+		setLoading(true, 'Opening comic…');
 		try {
-			logger.info('Home', `Opening comic: ${item.name}`);
-			setLoading(true, 'Loading comic...');
-
-			const file = await comicStorage.getFile(item.id);
-			if (!file) {
-				logger.warn('Home', `File data not found: ${item.id}`);
-				setError('Comic data not found in storage', 'warning');
-				setLoading(false);
-				return;
-			}
-
-			const archiveManager = new ArchiveManager();
-
-			// Unwrap proxy if it exists
-			let comic: ComicBook | undefined;
-			if (item.metadata) {
-				comic = JSON.parse(JSON.stringify(item.metadata));
-			}
-
-			if (!comic || !comic.pages || comic.pages.length === 0) {
-				const pages = await archiveManager.openArchive(file);
-				comic = {
-					id: item.id,
-					title: item.name.replace(/\.(cbz|zip|cbr|rar)$/i, ''),
-					filename: item.name,
-					pages: pages.map((p) => ({ filename: p.filename, index: p.index })),
-					currentPage: 0,
-					totalPages: pages.length,
-					lastRead: new Date(),
-					coverThumbnail: item.thumbnail
-				};
-				await comicStorage.saveComicMetadata(comic);
-			} else {
-				comic.lastRead = new Date();
-				await comicStorage.saveComicMetadata(comic);
-			}
-
-			if (!comic) throw new Error('Failed to initialize comic metadata');
-
-			await comicStorage.updateLastAccessed(item.id, {
-				currentPage: comic.currentPage ?? 0,
-				totalPages: comic.totalPages
-			});
-
-			setComic(comic, file);
-			logger.info('Home', 'Navigating to reader...');
-			await goto(resolve('/reader'));
+			await openImportedComic(item);
 		} catch (error) {
 			logger.error('Home', 'Failed to open comic', error);
-			setLoading(false);
 			setError('Failed to open comic: ' + (error instanceof Error ? error.message : 'Unknown error'), 'error');
 		} finally {
-			setTimeout(() => setLoading(false), 500);
+			setLoading(false);
+		}
+	}
+
+	async function resumeLinkedComic(item: RecentLink, folder: LinkedFolder) {
+		clearError();
+		setLoading(true, 'Opening linked comic…');
+		try {
+			if (folder.kind === 'persistent' && !await directoryService.requestPermission(folder.handle)) {
+				throw new Error('Reconnect the folder in Library to resume this comic.');
+			}
+			const file = await directoryService.getComicFile(folder, item.entry.path);
+			if (!file) throw new Error('This comic is missing from the linked folder. Browse the folder to find it.');
+			const hash = await calculateHash(file);
+			if (item.metadata.id !== 'local:' + hash) {
+				throw new Error('This file has changed. Open it from Library to start reading it.');
+			}
+			await comicStorage.updateLastAccessed(item.id, {
+				linkedSource: {
+					folderId: folder.id,
+					path: item.entry.path,
+					size: file.size,
+					lastModified: file.lastModified
+				}
+			});
+			setComic(item.metadata, file);
+			await goto(resolve('/reader'), { state: { readerReturnHome: true } });
+		} catch (error) {
+			logger.warn('Home', 'Failed to resume linked comic', error);
+			setError(error instanceof Error ? error.message : 'Failed to resume the comic.');
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	async function reconnectForResume(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const item = pendingResume;
+		pendingResume = undefined;
+		try {
+			if (!item || !input.files?.length) return;
+			if (!await directoryService.linkFileSelection(input.files, item.entry.folderId)) {
+				setError('Select the original linked folder to resume this comic.');
+				return;
+			}
+			const folder = await directoryService.getFolder();
+			if (folder?.id !== item.entry.folderId) return;
+			linkedFolder = folder;
+			await resumeLinkedComic(item, folder);
+		} catch (error) {
+			logger.warn('Home', 'Failed to reconnect folder', error);
+			setError('Could not reconnect the folder.');
+		} finally {
+			input.value = '';
 		}
 	}
 
@@ -138,12 +176,23 @@
 
 	function openById(id: string) {
 		const item = recentComics.find((c) => c.id === id);
-		if (item) openRecentComic(item);
+		if (item?.kind === 'imported') void openRecentComic(item);
+		if (item?.kind !== 'linked' || linkedFolder?.id !== item.entry.folderId) return;
+		if (linkedFolder.kind === 'selection' && !linkedFolder.files) {
+			if (directoryService.supportsFolderSelection) {
+				pendingResume = item;
+				resumePicker?.click();
+			} else {
+				void goto(resolve('/library'));
+			}
+			return;
+		}
+		void resumeLinkedComic(item, linkedFolder);
 	}
 
 	function deleteById(id: string) {
 		const item = recentComics.find((c) => c.id === id);
-		if (item) deleteComic(item);
+		if (item?.kind === 'imported') deleteComic(item);
 	}
 
 	async function confirmUrlImport() {
@@ -160,15 +209,7 @@
 
 	const hasComics = $derived(recentComics.length > 0);
 
-	const lastRead = $derived.by(() => {
-		const candidates = recentComics.filter((item) => (item.metadata?.currentPage ?? 0) > 0);
-		if (candidates.length === 0) return null;
-		return candidates.reduce((best, item) => {
-			const itemTime = item.metadata?.lastRead ? new Date(item.metadata.lastRead).getTime() : item.updatedAt;
-			const bestTime = best.metadata?.lastRead ? new Date(best.metadata.lastRead).getTime() : best.updatedAt;
-			return itemTime > bestTime ? item : best;
-		});
-	});
+	const lastRead = $derived(recentComics.find((item) => item.metadata?.lastRead));
 
 	const shelfComics = $derived(
 		lastRead ? recentComics.filter((c) => c.id !== lastRead.id) : recentComics
@@ -203,12 +244,12 @@
 <div class="page">
 	<AppBar
 		active="home"
-		showLibrary={hasComics || hasSyncedFolder}
+		showLibrary={hasComics || folderName !== null}
 		onadd={() => (addOpen = true)}
 	/>
 
 	<div class="home-main">
-		{#if hasComics}
+		{#if hasComics || folderName !== null}
 			{#if lastRead && lastReadComic}
 				<ContinueBand
 					comic={lastReadComic}
@@ -216,6 +257,12 @@
 					onresume={() => openById(lastRead.id)}
 					onlibrary={() => goto(resolve('/library'))}
 				/>
+			{/if}
+			{#if folderName !== null}
+				<section class="linked-folder" aria-label="Linked comic folder">
+					<h2>{folderName}</h2>
+					<a href={resolve('/library')}>Browse folder <span aria-hidden="true">→</span></a>
+				</section>
 			{/if}
 			{#if shelfComics.length > 0}
 				<ComicShelf comics={shelfComics} autoOpenFirst onopen={openById} ondelete={deleteById} />
@@ -233,7 +280,7 @@
 						Import a CBZ or CBR and start reading instantly. Everything stays on your device — no
 						account, no server, works offline.
 					</p>
-					<ImportPanel oncomplete={loadComics} />
+					<ImportPanel oncomplete={loadComics} onfolderlinked={openLinkedFolder} />
 				</div>
 			</section>
 		{/if}
@@ -247,7 +294,10 @@
 	</div>
 </div>
 
-<AddSheet open={addOpen} onclose={() => (addOpen = false)} oncomplete={loadComics} />
+<AddSheet open={addOpen} onclose={() => (addOpen = false)} oncomplete={loadComics} onfolderlinked={openLinkedFolder} />
+
+<input type="file" webkitdirectory multiple hidden bind:this={resumePicker}
+	onchange={reconnectForResume} oncancel={() => (pendingResume = undefined)} />
 
 {#if pendingImportUrl}
 	<UrlImportConfirm url={pendingImportUrl} onConfirm={confirmUrlImport} onCancel={cancelUrlImport} />
@@ -278,6 +328,33 @@
 	}
 	.home-main > :global(*) {
 		flex-shrink: 0;
+	}
+
+	.linked-folder {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		margin: clamp(12px, 3vw, 30px);
+		padding: 0.75rem 1rem;
+		background: var(--color-bg-surface);
+		border: 1px solid var(--color-border);
+		border-radius: 6px;
+	}
+
+	.linked-folder h2 {
+		margin: 0;
+		font-size: 1rem;
+		overflow-wrap: anywhere;
+	}
+
+	.linked-folder a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		min-height: 44px;
+		color: var(--color-text-main);
+		white-space: nowrap;
 	}
 
 	/* Empty-state hero: drop a background photo (e.g. scattered comics on a table) via

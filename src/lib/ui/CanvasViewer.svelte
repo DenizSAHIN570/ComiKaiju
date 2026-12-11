@@ -6,6 +6,7 @@
 	import type { ComicBook } from '../../types/comic.js';
 	import { FilterEngine } from '$lib/services/filterEngine.js';
 	import { logger } from '$lib/services/logger';
+	import { shouldIgnoreReaderShortcut } from '$lib/reader/readerKeyboard';
 
 	const filterEngine = new FilterEngine();
 
@@ -16,16 +17,18 @@
 	export let onExtractPage: (index: number) => Promise<Blob>;
 	export let isUiVisible: boolean;
 	export let onShowUi: (autoHide: boolean) => void;
-	export let onHideUi: () => void;
+	export let onHideUi: (force?: boolean) => void;
 
 	let canvas: HTMLCanvasElement;
 	let ctx: CanvasRenderingContext2D | null = null;
 
 	let currentImage: HTMLImageElement | null = null;
 	let currentImageUrl: string | null = null;
+	let mounted = false;
+	let pageRequest = 0;
 
 	let isImageLoading = false;
-	let isUiPinned = false;
+	let pageFailed = false;
 
 	let zoomLevel = 1;
 	let panX = 0;
@@ -55,8 +58,8 @@
 	// so panning/zooming never re-runs the per-pixel filter.
 	let renderSource: HTMLImageElement | HTMLCanvasElement | null = null;
 
-	$: if (comic && $currentPageIndex !== undefined) {
-		loadCurrentPage();
+	$: if (mounted && comic) {
+		void loadCurrentPage($currentPageIndex);
 	}
 
 	// Rebuild the filtered source and redraw when the active filter changes.
@@ -82,7 +85,7 @@
 
 	onMount(() => {
 		ctx = canvas.getContext('2d');
-		loadCurrentPage();
+		mounted = true;
 
 		window.addEventListener('keydown', handleKeydown);
 		canvas.addEventListener('pointerdown', handlePointerDown);
@@ -95,6 +98,7 @@
 	});
 
 	onDestroy(() => {
+		pageRequest++;
 		window.removeEventListener('keydown', handleKeydown);
 		canvas?.removeEventListener('pointerdown', handlePointerDown);
 		canvas?.removeEventListener('pointermove', handlePointerMove);
@@ -103,59 +107,68 @@
 		canvas?.removeEventListener('wheel', handleWheel);
 
 		activePointers.clear();
+		releaseImageUrl();
+	});
 
+	function releaseImageUrl() {
 		if (currentImageUrl) {
 			URL.revokeObjectURL(currentImageUrl);
 			currentImageUrl = null;
 		}
-	});
+	}
 
-	async function loadCurrentPage() {
-		if (!comic || $currentPageIndex < 0 || $currentPageIndex >= comic.totalPages) return;
+	async function loadCurrentPage(index: number) {
+		if (index < 0 || index >= comic.totalPages) return;
 
+		const request = ++pageRequest;
+		releaseImageUrl();
 		isImageLoading = true;
+		pageFailed = false;
 		try {
-			if (currentImageUrl) {
-				URL.revokeObjectURL(currentImageUrl);
-				currentImageUrl = null;
-			}
-
-			const blob = await onExtractPage($currentPageIndex);
-			currentImageUrl = URL.createObjectURL(blob);
+			const blob = await onExtractPage(index);
+			if (request !== pageRequest) return;
 
 			const img = new Image();
-			img.onload = () => {
-				currentImage = img;
-				prepareRenderSource();
-				if (!hasAppliedInitialView) {
-					applyViewMode();
-					hasAppliedInitialView = true;
-				} else {
-					clampPan();
-					drawCurrentImage();
-				}
-				isImageLoading = false;
-			};
-			img.onerror = () => {
-				logger.error('CanvasViewer', 'Failed to load image');
-				isImageLoading = false;
-			};
+			currentImageUrl = URL.createObjectURL(blob);
 			img.src = currentImageUrl;
+			await img.decode();
+			if (request !== pageRequest) return;
+
+			currentImage = img;
+			prepareRenderSource();
+			if (!hasAppliedInitialView) {
+				applyViewMode();
+				hasAppliedInitialView = true;
+			} else {
+				drawCurrentImage();
+			}
 		} catch (error) {
-			logger.error('CanvasViewer', 'Failed to extract page', error);
-			isImageLoading = false;
+			if (request !== pageRequest) return;
+			logger.error('CanvasViewer', 'Failed to open page', error);
+			currentImage = null;
+			renderSource = null;
+			ctx?.clearRect(0, 0, canvas.width, canvas.height);
+			pageFailed = true;
+		} finally {
+			if (request === pageRequest) {
+				releaseImageUrl();
+				isImageLoading = false;
+			}
 		}
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (shouldIgnoreReaderShortcut(event)) return;
 		const rtl = $viewSettings.readingDirection === 'rtl';
 		switch (event.key) {
 			case 'ArrowLeft':
+				event.preventDefault();
 				if (rtl) goToNextPage();
 				else goToPreviousPage();
 				onHideUi();
 				break;
 			case 'PageUp':
+				event.preventDefault();
 				goToPreviousPage();
 				onHideUi();
 				break;
@@ -172,9 +185,11 @@
 				onHideUi();
 				break;
 			case 'Home':
+				event.preventDefault();
 				goToPage(0);
 				break;
 			case 'End':
+				event.preventDefault();
 				goToPage(comic.totalPages - 1);
 				break;
 			case '=':
@@ -289,8 +304,6 @@
 		const leftZone = rect.width / 3;
 		const rightZone = rect.width * (2 / 3);
 
-		onShowUi(true);
-
 		const rtl = $viewSettings.readingDirection === 'rtl';
 
 		if (relativeX < leftZone) {
@@ -307,19 +320,19 @@
 			return;
 		}
 
-		isUiPinned = !isUiPinned;
-		if (isUiPinned) {
-			onShowUi(false);
-		} else {
-			onHideUi();
-		}
+		toggleUi();
+	}
+
+	function toggleUi() {
+		if (isUiVisible) onHideUi(true);
+		else onShowUi(false);
 	}
 
 	function handleContentKey(event: KeyboardEvent) {
+		if (shouldIgnoreReaderShortcut(event)) return;
 		if (event.key !== 'Enter' && event.key !== ' ') return;
 		event.preventDefault();
-		// cast is safe: only clientX, clientY, currentTarget are used, which exist on both types
-		handleTap(event as unknown as MouseEvent);
+		if (!event.repeat) toggleUi();
 	}
 
 	function goToPreviousPage() {
@@ -530,7 +543,7 @@
 		class:dragging={isDragging}
 		role="button"
 		tabindex="0"
-		aria-pressed={isUiPinned}
+		aria-pressed={isUiVisible}
 		aria-label="Comic page viewer. Tap or click left to go back, right to advance, center to toggle controls."
 		on:click={handleTap}
 		on:keydown={handleContentKey}
@@ -544,7 +557,7 @@
 			</div>
 		{/if}
 
-		<div class="help-overlay" class:hidden={!isUiVisible && !isUiPinned}>
+		<div class="help-overlay" class:hidden={!isUiVisible}>
 			<small>
 				<strong>Navigation:</strong> tap left/right or use arrow keys •
 				<strong>Zoom:</strong> pinch or scroll •
@@ -552,6 +565,13 @@
 			</small>
 		</div>
 	</div>
+
+	{#if pageFailed}
+		<div class="page-error">
+			<p role="alert">Couldn’t open page {$currentPageIndex + 1}.</p>
+			<button type="button" on:click={() => loadCurrentPage($currentPageIndex)}>Retry page</button>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -562,8 +582,8 @@
 
 	.viewer {
 		position: relative;
-		height: 100vh;
-		width: 100vw;
+		height: 100%;
+		width: 100%;
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		overflow: hidden;
@@ -597,7 +617,8 @@
 		filter: blur(2px);
 	}
 
-	.canvas-layer .loading-overlay {
+	.canvas-layer .loading-overlay,
+	.page-error {
 		position: absolute;
 		top: 50%;
 		left: 50%;
@@ -608,6 +629,17 @@
 		text-align: center;
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 8%, transparent);
 		box-shadow: 0 10px 30px color-mix(in srgb, var(--color-bg-main) 40%, transparent);
+	}
+
+	.page-error button {
+		min-height: 2.75rem;
+		margin-top: 0.75rem;
+		padding: 0.4rem 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.4rem;
+		background: var(--color-bg-main);
+		color: inherit;
+		cursor: pointer;
 	}
 
 	.loading-spinner {

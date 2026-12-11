@@ -3,7 +3,9 @@
   "version": "1.3.0",
   "private": true,
   "scripts": {
+    "predev": "npm run setup:libarchive",
     "dev": "vite dev",
+    "prebuild": "npm run setup:libarchive",
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -13,7 +15,7 @@
     "lint": "prettier --check . && eslint .",
     "format": "prettier --write .",
     "postinstall": "npm run setup:libarchive",
-    "setup:libarchive": "mkdir -p static/libarchive && cp -r node_modules/libarchive.js/dist/* static/libarchive/ 2>/dev/null || echo 'libarchive will be copied after install'"
+    "setup:libarchive": "node scripts/setup-libarchive.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

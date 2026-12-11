@@ -7,11 +7,12 @@
 	import { readerSettings } from '$lib/reader/readerSettings';
 	import { logger } from '$lib/services/logger';
 	import { initShortcuts } from '$lib/services/keyboardShortcuts';
+	import ImportReport from '$lib/ui/ImportReport.svelte';
 	import { dev } from '$app/environment';
 	
 	onMount(() => {
 	  // Initialize services
-	  themeStore.init();
+	  void themeStore.init().catch((err) => logger.error('ThemeStore', 'Failed to initialize theme', err));
 	  readerSettings.init();
 	  initShortcuts();
 
@@ -73,6 +74,8 @@
 <main>
 	<slot />
 </main>
+
+<ImportReport />
 
 {#if $isLoading}
 	<div class="loading-overlay" role="status" aria-label="Loading">

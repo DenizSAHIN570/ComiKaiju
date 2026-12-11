@@ -22,8 +22,10 @@ This application does not host or distribute any comic book files. Users are sol
 
 - **Client-Side Archive Processing**: Extracts `.cbz`, `.zip`, `.cbr`, and `.rar` files directly in the browser.
 - **Offline Library**: Stores comic files, metadata, and reading progress in IndexedDB for offline access.
+- **Linked Folders**: Browse and search existing collections, including nested folders, with archives read directly from the selected folder.
 - **Immersive Viewer**: A full-screen viewer with zoom, pan, and navigation controls that auto-hide.
 - **Progress Tracking**: Automatically saves your current page and reading progress.
+- **Progress Backup**: Export your reading position from the Library and restore it in another browser profile. Open the same archive to resume from the saved page.
 - **PWA Support**: Installable as a Progressive Web App for a native-like experience.
 - **Image Filters**: Apply filters to pages like monochrome, vintage, etc.
 - **Theming**: Light and Dark mode support.
@@ -67,7 +69,13 @@ Then, start the development server:
 npm run dev
 ```
 
-Open your browser and navigate to `http://localhost:5173`. You can upload a comic by dragging and dropping a file or by clicking the upload area.
+Open your browser and navigate to `http://localhost:5173`. Add comics by dropping them onto the import area or choosing files. Selecting one comic opens it immediately. Selecting several adds them to your library and shows the result for each file.
+
+## Connect an existing collection
+
+Choose **Link a folder** on Home or **Connect folder** in the Library. Select your main comics folder, such as `Comics`, and browse into subfolders such as `Marvel/Avengers`. The Library indexes comic names, relative paths, and cover thumbnails in your browser, and search matches names and paths. The archives stay in your folder and ComiKaiju reads them when you open a comic.
+
+Browsers with the persistent folder picker can remember the folder on HTTPS or localhost and may ask you to reconnect later. In Brave and other browsers using the session picker, select the folder again after reloading to read its files. The indexed titles, covers, and reading progress stay available between sessions. On desktop, supported browsers also let you drop the folder on Home.
 
 ## Building for Production
 

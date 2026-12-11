@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import { onMount } from 'svelte';
   import { currentPageIndex, viewSettings } from '../store/session.js';
   import { readerSettings, type FitMode } from '$lib/reader/readerSettings';
@@ -15,6 +14,7 @@
   import { logger } from '$lib/services/logger';
 
   const UI_HIDE_DELAY = 2200;
+  const NARROW_READER = '(max-width: 900px)';
   const MAX_ZOOM = 5;
   const MIN_ZOOM = 0.1;
 
@@ -24,8 +24,13 @@
 
   let isExiting = false;
   let isUiVisible = true;
+  let narrowReader = false;
+  let viewOptionsOpen = false;
+  let toolbar: HTMLElement;
+  let viewToggle: HTMLButtonElement;
   let hideUiTimer: ReturnType<typeof setTimeout> | null = null;
   let canvasViewerRef: CanvasViewer;
+  let scrollViewerRef: ScrollViewer;
 
   // Active numeric filter config for this comic (null = no filter)
   let customFilterConfig: FilterConfig | null = null;
@@ -46,33 +51,47 @@
   // Scroll mode keeps UI always visible
   $: if ($viewSettings.readingMode === 'vertical') {
     isUiVisible = true;
+    clearHideTimer();
+  }
+
+  function clearHideTimer() {
     if (hideUiTimer) {
       clearTimeout(hideUiTimer);
       hideUiTimer = null;
     }
+  }
+
+  function toolbarHasFocus() {
+    return toolbar?.contains(document.activeElement);
   }
 
   function showUi(autoHide: boolean) {
     isUiVisible = true;
-    if (hideUiTimer) {
-      clearTimeout(hideUiTimer);
-      hideUiTimer = null;
-    }
-    if (autoHide && $viewSettings.readingMode === 'horizontal') {
-      hideUiTimer = setTimeout(() => {
-        isUiVisible = false;
-        hideUiTimer = null;
-      }, UI_HIDE_DELAY);
+    clearHideTimer();
+    if (autoHide && !narrowReader && !toolbarHasFocus() && $viewSettings.readingMode === 'horizontal') {
+      hideUiTimer = setTimeout(() => hideUi(), UI_HIDE_DELAY);
     }
   }
 
-  function hideUi() {
+  function hideUi(force = false) {
     if ($viewSettings.readingMode === 'vertical') return;
-    if (hideUiTimer) {
-      clearTimeout(hideUiTimer);
-      hideUiTimer = null;
-    }
+    if (!force && (narrowReader || toolbarHasFocus() || viewOptionsOpen)) return;
+    clearHideTimer();
+    viewOptionsOpen = false;
     isUiVisible = false;
+  }
+
+  function handleToolbarFocusOut(event: FocusEvent) {
+    if (event.relatedTarget instanceof Node && toolbar.contains(event.relatedTarget)) return;
+    viewOptionsOpen = false;
+    showUi(true);
+  }
+
+  function handleToolbarKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !viewOptionsOpen) return;
+    event.preventDefault();
+    viewOptionsOpen = false;
+    viewToggle.focus();
   }
 
   async function loadCustomFilter() {
@@ -156,16 +175,10 @@
     if (filter) applyFilterConfig(structuredClone(filter));
   }
 
-  function goToPrevPage() {
-    if ($currentPageIndex > 0) {
-      currentPageIndex.set($currentPageIndex - 1);
-    }
-  }
-
-  function goToNextPage() {
-    if ($currentPageIndex < comic.totalPages - 1) {
-      currentPageIndex.set($currentPageIndex + 1);
-    }
+  function goToPage(index: number) {
+    if (index < 0 || index >= comic.totalPages) return;
+    if ($viewSettings.readingMode === 'vertical') scrollViewerRef?.goToPage(index);
+    else currentPageIndex.set(index);
   }
 
   function adjustZoom(factor: number) {
@@ -191,24 +204,31 @@
     });
   }
 
-  onMount(async () => {
+  onMount(() => {
+    const narrow = window.matchMedia(NARROW_READER);
+    function updateViewport() {
+      narrowReader = narrow.matches;
+      viewOptionsOpen = false;
+      showUi(true);
+    }
+    updateViewport();
+    narrow.addEventListener('change', updateViewport);
     window.addEventListener('filter-editor-toggle', handleEditorToggle);
     window.addEventListener('apply-filter', handleApplyFilterEvent);
-    await customFilterStore.init();
-    await loadCustomFilter();
-  });
-
-  onDestroy(() => {
-    window.removeEventListener('filter-editor-toggle', handleEditorToggle);
-    window.removeEventListener('apply-filter', handleApplyFilterEvent);
-    if (hideUiTimer) {
-      clearTimeout(hideUiTimer);
-      hideUiTimer = null;
-    }
+    void customFilterStore.init();
+    void loadCustomFilter();
+    return () => {
+      narrow.removeEventListener('change', updateViewport);
+      window.removeEventListener('filter-editor-toggle', handleEditorToggle);
+      window.removeEventListener('apply-filter', handleApplyFilterEvent);
+      clearHideTimer();
+    };
   });
 </script>
 
-<div class="reader-shell">
+<svelte:window on:keydown={handleToolbarKey} />
+
+<div class="reader-shell" class:scroll-mode={$viewSettings.readingMode === 'vertical'}>
 	<FilterButton
 		activeConfig={customFilterConfig}
 		customFilters={$customFilterStore}
@@ -228,62 +248,88 @@
 		onClose={() => (isEditorOpen = false)}
 	/>
 
-	<div class="overlay-top" class:hidden={!isUiVisible}>
-		{#if onExit}
-			<button class="back-button" on:click={handleExit} disabled={isExiting} aria-label="Go back">
-				<span class="arrow">←</span>
-				<span>{isExiting ? 'Saving…' : 'Back'}</span>
-			</button>
-		{/if}
-
-		<div class="header">
+	<div
+		class="overlay-top"
+		class:hidden={!isUiVisible}
+		bind:this={toolbar}
+		role="group"
+		aria-label="Reader controls"
+		on:focusin={() => showUi(false)}
+		on:focusout={handleToolbarFocusOut}
+	>
+		<div class="reader-heading">
+			{#if onExit}
+				<button type="button" class="back-button" on:click={handleExit} disabled={isExiting} aria-label="Go back">
+					<span class="arrow" aria-hidden="true">←</span>
+					<span>{isExiting ? 'Saving…' : 'Back'}</span>
+				</button>
+			{/if}
 			<div class="title-block">
 				<h2>{comic.title}</h2>
 				<div class="page-info">Page {$currentPageIndex + 1} of {comic.totalPages}</div>
 			</div>
+		</div>
 
-			<div class="controls">
+		<div class="controls">
+			<button
+				type="button"
+				class="page-button"
+				on:click={() => goToPage($currentPageIndex - 1)}
+				disabled={$currentPageIndex <= 0}
+				aria-label="Previous page"
+			>← Prev</button>
+
+			<div class="view-controls" class:expanded={viewOptionsOpen}>
 				<button
-					on:click={goToPrevPage}
-					disabled={$currentPageIndex <= 0}
-					aria-label="Previous page">←</button
-				>
-
-				<div class="zoom-controls">
-					<button on:click={() => adjustZoom(0.9)} aria-label="Zoom out">−</button>
-					<span class="zoom-level">{Math.round($viewSettings.zoomLevel * 100)}%</span>
-					<button on:click={() => adjustZoom(1.1)} aria-label="Zoom in">+</button>
-					<button on:click={resetZoom} aria-label="Reset zoom">⌂</button>
-					{#if $viewSettings.readingMode !== 'vertical'}
-						<button on:click={reapplyFit} aria-label="Apply fit mode">⟳</button>
-					{/if}
+					type="button"
+					class="view-toggle"
+					bind:this={viewToggle}
+					on:click={() => (viewOptionsOpen = !viewOptionsOpen)}
+					aria-expanded={viewOptionsOpen}
+					aria-controls="reader-view-options"
+				>View <span aria-hidden="true">{viewOptionsOpen ? '▴' : '▾'}</span></button>
+				<div class="view-options" id="reader-view-options">
+					<div class="zoom-controls" role="group" aria-label="Zoom">
+						<button type="button" on:click={() => adjustZoom(0.9)} aria-label="Zoom out">−</button>
+						<span class="zoom-level">{Math.round($viewSettings.zoomLevel * 100)}%</span>
+						<button type="button" on:click={() => adjustZoom(1.1)} aria-label="Zoom in">+</button>
+						<button type="button" on:click={resetZoom} aria-label="Reset zoom">⌂</button>
+						{#if $viewSettings.readingMode !== 'vertical'}
+							<button type="button" on:click={reapplyFit} aria-label="Apply fit mode">⟳</button>
+						{/if}
+					</div>
+					<div class="fit-controls">
+						<select
+							value={$viewSettings.fitMode}
+							on:change={(e) => readerSettings.update({ fitMode: e.currentTarget.value as FitMode })}
+							aria-label="Page fit"
+						>
+							<option value="fit-width">Fit Width</option>
+							<option value="fit-height">Fit Height</option>
+							<option value="original">Original Size</option>
+						</select>
+						<button type="button" on:click={switchMode} aria-label="Switch reading mode" class="mode-toggle">
+							{$viewSettings.readingMode === 'vertical' ? 'Page mode' : 'Scroll mode'}
+						</button>
+					</div>
 				</div>
-
-				<select
-					value={$viewSettings.fitMode}
-					on:change={(e) => readerSettings.update({ fitMode: e.currentTarget.value as FitMode })}
-					aria-label="View mode"
-				>
-					<option value="fit-width">Fit Width</option>
-					<option value="fit-height">Fit Height</option>
-					<option value="original">Original Size</option>
-				</select>
-
-				<button on:click={switchMode} aria-label="Switch reading mode" class="mode-toggle">
-					{$viewSettings.readingMode === 'vertical' ? '⇄ Page Mode' : '↕ Scroll'}
-				</button>
-
-				<button
-					on:click={goToNextPage}
-					disabled={$currentPageIndex >= comic.totalPages - 1}
-					aria-label="Next page">Next →</button
-				>
+				{#if $viewSettings.readingMode === 'horizontal'}
+					<p class="view-tip">Tap the center of the page to hide or show the toolbar.</p>
+				{/if}
 			</div>
+
+			<button
+				type="button"
+				class="page-button"
+				on:click={() => goToPage($currentPageIndex + 1)}
+				disabled={$currentPageIndex >= comic.totalPages - 1}
+				aria-label="Next page"
+			>Next →</button>
 		</div>
 	</div>
 
 	{#if $viewSettings.readingMode === 'vertical'}
-		<ScrollViewer {comic} {onExtractPage} onShowUi={showUi} {customFilterConfig} />
+		<ScrollViewer bind:this={scrollViewerRef} {comic} {onExtractPage} onShowUi={showUi} {customFilterConfig} />
 	{:else}
 		<CanvasViewer
 		  bind:this={canvasViewerRef}
@@ -301,22 +347,32 @@
 	.reader-shell {
 		position: relative;
 		height: 100vh;
-		width: 100vw;
+		height: 100dvh;
+		width: 100%;
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		overflow: hidden;
 	}
 
+	.scroll-mode {
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+
+	.scroll-mode .overlay-top {
+		position: relative;
+		inset: auto;
+	}
+
 	.overlay-top {
 		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
+		inset: 0 0 auto;
 		z-index: 10;
-		display: flex;
-		justify-content: space-between;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
-		padding: 1rem 1.5rem;
+		padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+			1rem max(1rem, env(safe-area-inset-left));
 		background: linear-gradient(180deg, color-mix(in srgb, var(--color-bg-main) 85%, transparent) 0%, transparent 100%);
 		gap: 1rem;
 		pointer-events: none;
@@ -324,24 +380,32 @@
 		opacity: 1;
 	}
 
-	.overlay-top > * {
+	.overlay-top :is(button, select),
+	.overlay-top .view-options {
 		pointer-events: auto;
 	}
 
-	.overlay-top.hidden {
+	.overlay-top.hidden:not(:focus-within) {
 		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.25s ease;
 	}
 
-	.overlay-top.hidden,
-	.overlay-top.hidden * {
-		pointer-events: none !important;
+	.overlay-top.hidden:not(:focus-within) * {
+		pointer-events: none;
+	}
+
+	.overlay-top:focus-within {
+		transition: none;
 	}
 
 	.back-button {
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
 		gap: 0.5rem;
-		padding: 0.5rem 1.25rem;
+		min-height: 44px;
+		padding: 0.5rem 0.75rem;
 		background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
 		color: #fff;
 		border: none;
@@ -372,18 +436,17 @@
 		box-shadow: none;
 	}
 
-	.header {
+	.reader-heading {
 		display: flex;
 		align-items: center;
-		gap: 1.5rem;
-		width: 100%;
-		justify-content: space-between;
+		gap: 0.75rem;
+		min-width: 0;
 	}
 
 	.title-block {
 		display: flex;
 		flex-direction: column;
-		gap: 0.3rem;
+		gap: 0.15rem;
 		min-width: 0;
 	}
 
@@ -398,84 +461,132 @@
 	}
 
 	.page-info {
-		font-size: 0.9rem;
+		font-size: 0.8rem;
 		color: var(--color-text-secondary);
+		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
 	}
 
-	.controls {
+	.controls,
+	.view-options,
+	.fit-controls {
 		display: flex;
 		align-items: center;
-		gap: 1rem;
-		flex-wrap: wrap;
+		gap: 0.5rem;
 	}
 
-	.controls button {
-		padding: 0.5rem 1rem;
-		background: var(--color-border);
+	.controls :is(button, select) {
+		min-height: 44px;
+		padding: 0.4rem 0.7rem;
+		background: var(--color-bg-surface);
 		color: var(--color-text-main);
 		border: 1px solid var(--color-border);
 		border-radius: 6px;
 		cursor: pointer;
-		transition:
-			background 0.2s ease,
-			border-color 0.2s ease,
-			transform 0.2s ease;
+		font: inherit;
+		font-size: 0.875rem;
+		white-space: nowrap;
 	}
 
-	.controls button:hover:not(:disabled) {
+	.controls button:hover:not(:disabled),
+	.controls button[aria-expanded='true'] {
 		background: var(--color-bg-secondary);
-		border-color: var(--color-border);
-		transform: translateY(-1px);
 	}
 
 	.controls button:disabled {
-		opacity: 0.4;
+		color: var(--color-text-muted);
 		cursor: not-allowed;
-		transform: none;
 	}
 
-	.controls select {
-		padding: 0.5rem;
-		background: var(--color-border);
-		color: var(--color-text-main);
-		border: 1px solid var(--color-border);
-		border-radius: 6px;
+	.controls .page-button {
+		font-weight: 600;
+	}
+
+	.controls .view-toggle,
+	.view-tip {
+		display: none;
 	}
 
 	.zoom-controls {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
-		background: var(--color-bg-secondary);
-		border-radius: 8px;
-		border: 1px solid var(--color-border);
-		padding: 0.25rem;
-		box-shadow: inset 0 0 12px color-mix(in srgb, var(--color-text-main) 5%, transparent);
+	}
+
+	.zoom-controls button {
+		min-width: 44px;
 	}
 
 	.zoom-level {
 		color: var(--color-primary-hover);
 		font-size: 0.85rem;
 		font-weight: 600;
-		min-width: 50px;
+		min-width: 3rem;
 		text-align: center;
 	}
 
-	.mode-toggle {
-		white-space: nowrap;
-	}
-
-	@media (max-width: 768px) {
-		.controls {
-			gap: 0.6rem;
+	@media (max-width: 900px) {
+		.overlay-top {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.5rem;
+			padding: max(0.5rem, env(safe-area-inset-top)) max(0.625rem, env(safe-area-inset-right))
+				0.625rem max(0.625rem, env(safe-area-inset-left));
+			background: var(--color-bg-main);
+			border-bottom: 1px solid var(--color-border);
+			pointer-events: auto;
 		}
 
-		.controls button {
-			padding: 0.45rem 0.75rem;
+		.controls {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+
+		.controls .view-toggle {
+			display: block;
+			width: 100%;
+		}
+
+		.view-options {
+			display: none;
+			position: absolute;
+			inset-block-start: calc(100% + 0.25rem);
+			inset-inline: max(0.625rem, env(safe-area-inset-left)) max(0.625rem, env(safe-area-inset-right));
+			max-width: 26rem;
+			margin-inline: auto;
+			padding: 0.625rem;
+			background: var(--color-bg-main);
+			border: 1px solid var(--color-border);
+			border-radius: 8px;
+			box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text-main) 20%, transparent);
+		}
+
+		.view-controls.expanded .view-options {
+			display: grid;
 		}
 
 		.zoom-controls {
-			display: none;
+			justify-content: center;
+			flex-wrap: wrap;
+		}
+
+		.fit-controls {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.view-tip {
+			display: block;
+			margin: 0.2rem 0 0;
+			color: var(--color-text-secondary);
+			font-size: 0.75rem;
+			text-align: center;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.overlay-top,
+		.overlay-top.hidden:not(:focus-within) {
+			transition: none;
 		}
 	}
 </style>

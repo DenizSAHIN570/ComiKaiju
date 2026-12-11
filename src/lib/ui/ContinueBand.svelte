@@ -14,14 +14,11 @@
   function progressCaption(current: number, total: number): string {
     if (!total) return "";
     if (current != null && current + 1 >= total) return "finished";
-    if (current == null || current === 0) return "not started";
     return `page ${current + 1} of ${total}`;
   }
 
   function progressPct(current: number, total: number): number {
     if (!total) return 0;
-    if (current != null && current + 1 >= total) return 100;
-    if (current == null || current === 0) return 0;
     return Math.min(100, Math.max(0, ((current + 1) / total) * 100));
   }
 
