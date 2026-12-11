@@ -83,7 +83,8 @@
 		{ id: 'system-serif', label: 'System Serif' },
 		{ id: 'mono', label: 'Monospace' },
 		{ id: 'rounded', label: 'Rounded' },
-		{ id: 'humanist', label: 'Humanist' }
+		{ id: 'humanist', label: 'Humanist' },
+		{ id: 'dyslexic', label: 'Dyslexia-friendly' }
 	];
 
 	let draft = $state<Theme | null>(null);

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import '#lib/theme/fonts.ts';
 	import { onMount, type Snippet } from 'svelte';
 	import {
 		error,
