@@ -25,35 +25,32 @@ const DEFAULTS: ReaderDefaults = {
 	pageLayout: 'single'
 };
 
-function applyToViewSettings(d: ReaderDefaults) {
-	viewSettings.update((s) => ({
-		...s,
-		readingMode: d.readingMode,
-		readingDirection: d.readingDirection,
-		fitMode: d.fitMode,
-		pageLayout: d.pageLayout
-	}));
-}
-
 function createReaderSettings() {
 	const store = writable<ReaderDefaults>(DEFAULTS);
-	let initialized = false;
+	let initialization: Promise<void> | undefined;
 
 	return {
 		subscribe: store.subscribe,
-		async init() {
-			if (!browser || initialized) return;
-			initialized = true;
-			const saved = await comicStorage.getSetting<Partial<ReaderDefaults>>(KEY);
-			const merged = { ...DEFAULTS, ...(saved ?? {}) };
-			store.set(merged);
-			applyToViewSettings(merged);
+		init() {
+			if (!browser) return Promise.resolve();
+			initialization ??= comicStorage.getSetting<Partial<ReaderDefaults>>(KEY).then(
+				(saved) => {
+					const merged = { ...DEFAULTS, ...(saved ?? {}) };
+					store.set(merged);
+					viewSettings.update((s) => ({ ...s, ...merged }));
+				},
+				(error) => {
+					initialization = undefined;
+					throw error;
+				}
+			);
+			return initialization;
 		},
 		/** Update one or more defaults: persist, update the store, and apply live. */
 		update(partial: Partial<ReaderDefaults>) {
 			const merged = { ...get(store), ...partial };
 			store.set(merged);
-			applyToViewSettings(merged);
+			viewSettings.update((s) => ({ ...s, ...partial }));
 			if (browser) void comicStorage.saveSetting(KEY, merged);
 		}
 	};

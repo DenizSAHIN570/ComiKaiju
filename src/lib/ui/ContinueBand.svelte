@@ -147,10 +147,10 @@
 
 	.eye {
 		font-family: var(--font-base);
-		font-size: 0.66rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.22em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.c-inner h2 {
@@ -163,7 +163,7 @@
 
 	.c-sub {
 		font-family: var(--font-base);
-		font-size: 0.76rem;
+		font-size: var(--font-size-caption);
 		color: var(--color-text-secondary);
 	}
 

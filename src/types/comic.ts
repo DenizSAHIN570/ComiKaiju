@@ -21,6 +21,7 @@ export interface ComicBook {
 	linkedSource?: LinkedComicSource;
 	coverThumbnail?: string; // Base64 encoded thumbnail
 	lastReadThumbnail?: string; // data URL of the last-read page (Continue-band background)
+	lastReadThumbnailVersion?: number;
 
 	// Custom filter configuration (numeric parameters only)
 	customFilter?: FilterConfig;
@@ -43,6 +44,7 @@ export interface FileSystemItem {
 	size: number;
 	mimeType: string;
 	thumbnail?: string;
+	thumbnailVersion?: number;
 	createdAt: number;
 	updatedAt: number;
 }
@@ -55,6 +57,14 @@ export interface LinkedComic {
 	lastModified?: number;
 	totalPages?: number;
 	thumbnail?: string;
+	thumbnailVersion?: number;
+	seriesMetadata?: ComicSeriesMetadata | null;
+}
+
+export interface ComicSeriesMetadata {
+	series?: string;
+	number?: number;
+	volume?: number;
 }
 
 export interface LinkedComicSource {

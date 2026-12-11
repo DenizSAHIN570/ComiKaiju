@@ -10,12 +10,27 @@ import type {
 } from '../../types/comic.js';
 import type { FilterConfig } from '../../types/filterConfig.js';
 import { calculateHash } from '../utils/hash.js';
-import { renamedFileName } from '../utils/format.js';
+import { renamedFileName, titleFromFileName } from '../utils/format.js';
 import { logger } from '../services/logger.js';
 import { linkedReadingHistory } from './linkedHistory.js';
 import { latestProgress, readingTimestamp, type ReadingProgressEntry } from './progressBackup.js';
 
 type LibraryComic = FileSystemItem & { metadata?: ComicBook };
+type BookmarkRecord = { pages: number[]; title?: string };
+
+export interface BookmarkedComic extends BookmarkRecord {
+	archiveHash: string;
+	thumbnail?: string;
+	thumbnailVersion?: number;
+	imported?: FileSystemItem;
+	linkedSource?: LinkedComicSource;
+}
+
+const BOOKMARK_PREFIX = 'readerBookmarks:';
+
+function readBookmarkRecord(record: BookmarkRecord | number[] | undefined): BookmarkRecord {
+	return Array.isArray(record) ? { pages: record } : (record ?? { pages: [] });
+}
 
 class ComicStorageManager {
 	private dbName = 'ComicReaderFilesDB';
@@ -153,7 +168,10 @@ class ComicStorageManager {
 		});
 	}
 
-	async saveFile(file: File, options?: { thumbnail?: string }): Promise<FileSystemItem> {
+	async saveFile(
+		file: File,
+		options?: Pick<FileSystemItem, 'thumbnail' | 'thumbnailVersion'>
+	): Promise<FileSystemItem> {
 		const buffer = await file.arrayBuffer();
 		const [db, hash] = await Promise.all([this.ensureDB(), calculateHash(buffer)]);
 		const item: FileSystemItem = {
@@ -164,6 +182,7 @@ class ComicStorageManager {
 			size: file.size,
 			mimeType: file.type,
 			thumbnail: options?.thumbnail,
+			thumbnailVersion: options?.thumbnailVersion,
 			createdAt: Date.now(),
 			updatedAt: Date.now()
 		};
@@ -180,7 +199,11 @@ class ComicStorageManager {
 				if (existing) {
 					savedItem = existing;
 					if (!existing.thumbnail && options?.thumbnail) {
-						savedItem = { ...existing, thumbnail: options.thumbnail };
+						savedItem = {
+							...existing,
+							thumbnail: options.thumbnail,
+							thumbnailVersion: options.thumbnailVersion
+						};
 						items.put(savedItem);
 					}
 					// Repair a blob missing from a legacy entry when its bytes are reimported.
@@ -300,6 +323,23 @@ class ComicStorageManager {
 			const req = store.get(id);
 			req.onsuccess = () => resolve(req.result || null);
 			req.onerror = () => reject(new Error('Failed to get item'));
+		});
+	}
+
+	async saveImportedCover(id: string, thumbnail: string, thumbnailVersion: number): Promise<void> {
+		const db = await this.ensureDB();
+		return new Promise((resolve, reject) => {
+			const tx = db.transaction(this.itemsStoreName, 'readwrite');
+			const items = tx.objectStore(this.itemsStoreName);
+			const request = items.get(id);
+			request.onsuccess = () => {
+				const item: FileSystemItem | undefined = request.result;
+				if (item && (!item.thumbnail || (item.thumbnailVersion ?? 0) < thumbnailVersion)) {
+					items.put({ ...item, thumbnail, thumbnailVersion });
+				}
+			};
+			tx.oncomplete = () => resolve();
+			tx.onabort = () => reject(tx.error ?? new Error('Failed to save the imported cover.'));
 		});
 	}
 
@@ -518,7 +558,10 @@ class ComicStorageManager {
 				if (!record) return;
 				record.lastRead = new Date();
 				if (typeof data?.currentPage === 'number') {
-					if (record.currentPage !== data.currentPage) record.lastReadThumbnail = undefined;
+					if (record.currentPage !== data.currentPage) {
+						record.lastReadThumbnail = undefined;
+						record.lastReadThumbnailVersion = undefined;
+					}
 					record.currentPage = data.currentPage;
 				}
 				if (typeof data?.totalPages === 'number') record.totalPages = data.totalPages;
@@ -573,7 +616,12 @@ class ComicStorageManager {
 		await this.updateLastAccessed(id, { currentPage, totalPages });
 	}
 
-	async saveProgressThumbnail(id: string, pageIndex: number, thumbnail: string): Promise<void> {
+	async saveProgressThumbnail(
+		id: string,
+		pageIndex: number,
+		thumbnail: string,
+		version: number
+	): Promise<void> {
 		const db = await this.ensureDB();
 		return new Promise((resolve, reject) => {
 			const tx = db.transaction(this.metadataStoreName, 'readwrite');
@@ -582,7 +630,7 @@ class ComicStorageManager {
 			read.onsuccess = () => {
 				const comic = read.result as ComicBook | undefined;
 				if (comic?.currentPage === pageIndex) {
-					store.put({ ...comic, lastReadThumbnail: thumbnail });
+					store.put({ ...comic, lastReadThumbnail: thumbnail, lastReadThumbnailVersion: version });
 				}
 			};
 			tx.oncomplete = () => resolve();
@@ -688,7 +736,9 @@ class ComicStorageManager {
 			...comic,
 			currentPage,
 			lastRead: new Date(entry.lastRead),
-			lastReadThumbnail: currentPage === comic.currentPage ? comic.lastReadThumbnail : undefined
+			lastReadThumbnail: currentPage === comic.currentPage ? comic.lastReadThumbnail : undefined,
+			lastReadThumbnailVersion:
+				currentPage === comic.currentPage ? comic.lastReadThumbnailVersion : undefined
 		};
 	}
 
@@ -764,6 +814,16 @@ class ComicStorageManager {
 		});
 	}
 
+	async getLinkedComic(folderId: string, path: string): Promise<LinkedComic | undefined> {
+		const db = await this.ensureDB();
+		return new Promise((resolve, reject) => {
+			const tx = db.transaction(this.linkedStoreName, 'readonly');
+			const request = tx.objectStore(this.linkedStoreName).get([folderId, path]);
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+	}
+
 	async getRecentLinkedComics(folderId: string, limit = 12) {
 		const db = await this.ensureDB();
 		return new Promise<ReturnType<typeof linkedReadingHistory>>((resolve, reject) => {
@@ -830,7 +890,7 @@ class ComicStorageManager {
 		});
 	}
 
-	async saveLinkedCover(
+	async saveLinkedComic(
 		previous: LinkedComic,
 		updated: LinkedComic
 	): Promise<LinkedComic | undefined> {
@@ -843,17 +903,143 @@ class ComicStorageManager {
 			request.onsuccess = () => {
 				const current = request.result as LinkedComic | undefined;
 				result = current;
-				if (
-					current &&
-					current.size === previous.size &&
-					current.lastModified === previous.lastModified
-				) {
-					store.put(updated);
+				if (!current) return;
+				const sameFile =
+					current.size === updated.size && current.lastModified === updated.lastModified;
+				const matchesPrevious =
+					current.size === previous.size && current.lastModified === previous.lastModified;
+				if (sameFile) {
+					const useUpdatedThumbnail =
+						updated.thumbnail &&
+						(!current.thumbnail ||
+							(updated.thumbnailVersion ?? 0) >= (current.thumbnailVersion ?? 0));
+					result = {
+						...updated,
+						thumbnail: useUpdatedThumbnail ? updated.thumbnail : current.thumbnail,
+						thumbnailVersion: useUpdatedThumbnail
+							? updated.thumbnailVersion
+							: current.thumbnailVersion,
+						totalPages: updated.totalPages ?? current.totalPages,
+						seriesMetadata:
+							updated.seriesMetadata === undefined ? current.seriesMetadata : updated.seriesMetadata
+					};
+				} else if (matchesPrevious) {
 					result = updated;
+				} else {
+					return;
 				}
+				store.put(result);
 			};
 			tx.oncomplete = () => resolve(result);
 			tx.onabort = () => reject(tx.error ?? new Error('Failed to save the linked comic cover.'));
+		});
+	}
+
+	// --- Page bookmarks ---
+
+	async setPageBookmarked(
+		archiveHash: string,
+		pageIndex: number,
+		bookmarked: boolean,
+		title?: string
+	): Promise<number[]> {
+		const key = BOOKMARK_PREFIX + archiveHash;
+		const db = await this.ensureDB();
+		return new Promise((resolve, reject) => {
+			const tx = db.transaction(this.settingsStoreName, 'readwrite');
+			const store = tx.objectStore(this.settingsStoreName);
+			const request = store.get(key);
+			let updated: number[] = [];
+			request.onsuccess = () => {
+				const record = readBookmarkRecord(request.result);
+				const pages = new Set(record.pages);
+				if (bookmarked) pages.add(pageIndex);
+				else pages.delete(pageIndex);
+				updated = [...pages].sort((a, b) => a - b);
+				if (updated.length) store.put({ pages: updated, title: title ?? record.title }, key);
+				else store.delete(key);
+			};
+			tx.oncomplete = () => resolve(updated);
+			tx.onabort = () => reject(tx.error ?? new Error('Failed to update bookmarks'));
+		});
+	}
+
+	async getPageBookmarks(archiveHash: string): Promise<number[]> {
+		const record = await this.getSetting<BookmarkRecord | number[]>(BOOKMARK_PREFIX + archiveHash);
+		return readBookmarkRecord(record ?? undefined).pages;
+	}
+
+	async getBookmarkedComics(): Promise<BookmarkedComic[]> {
+		const db = await this.ensureDB();
+		return new Promise((resolve, reject) => {
+			const tx = db.transaction([
+				this.settingsStoreName,
+				this.itemsStoreName,
+				this.metadataStoreName,
+				this.linkedStoreName
+			]);
+			const settings = tx.objectStore(this.settingsStoreName);
+			const items = tx.objectStore(this.itemsStoreName).index('contentHash');
+			const metadata = tx.objectStore(this.metadataStoreName);
+			const catalog = tx.objectStore(this.linkedStoreName);
+			const range = IDBKeyRange.bound(BOOKMARK_PREFIX, BOOKMARK_PREFIX + '\uffff');
+			const request = settings.openCursor(range);
+			const comics: BookmarkedComic[] = [];
+
+			request.onsuccess = () => {
+				const cursor = request.result;
+				if (!cursor) return;
+				const record = readBookmarkRecord(cursor.value);
+				const archiveHash = String(cursor.key).slice(BOOKMARK_PREFIX.length);
+				if (record.pages.length) {
+					const comic: BookmarkedComic = { ...record, archiveHash };
+					comics.push(comic);
+					const linked = metadata.get('local:' + archiveHash);
+					linked.onsuccess = () => {
+						const book: ComicBook | undefined = linked.result;
+						comic.linkedSource = book?.linkedSource;
+						if (!comic.imported && book) {
+							comic.title = book.title;
+						}
+						comic.thumbnail ??= book?.coverThumbnail;
+						const source = book?.linkedSource;
+						if (!source) return;
+						const cover = catalog.get([source.folderId, source.path]);
+						cover.onsuccess = () => {
+							const entry: LinkedComic | undefined = cover.result;
+							if (
+								!comic.imported?.thumbnail &&
+								entry?.thumbnail &&
+								entry.size === source.size &&
+								entry.lastModified === source.lastModified
+							) {
+								comic.thumbnail = entry.thumbnail;
+								comic.thumbnailVersion = entry.thumbnailVersion;
+							}
+						};
+					};
+					const imported = items.get(archiveHash);
+					imported.onsuccess = () => {
+						const item: FileSystemItem | undefined = imported.result;
+						if (!item) return;
+						comic.imported = item;
+						comic.title = titleFromFileName(item.name);
+						if (item.thumbnail) {
+							comic.thumbnail = item.thumbnail;
+							comic.thumbnailVersion = item.thumbnailVersion;
+						}
+						const book = metadata.get(item.id);
+						book.onsuccess = () => {
+							const saved: ComicBook | undefined = book.result;
+							comic.title = saved?.title ?? comic.title;
+							comic.thumbnail ??= saved?.coverThumbnail;
+						};
+					};
+				}
+				cursor.continue();
+			};
+			tx.oncomplete = () => resolve(comics);
+			tx.onabort = () => reject(tx.error ?? new Error('Failed to list bookmarks'));
 		});
 	}
 

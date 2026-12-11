@@ -68,7 +68,7 @@
 		border: 1px solid var(--color-border);
 		border-radius: var(--radius);
 		padding: 0.5rem 0.75rem;
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 		margin: 0 0 1.25rem;
 	}
 

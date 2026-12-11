@@ -187,10 +187,10 @@
 
 	.filter-menu .section {
 		padding: 0.5rem 1rem 0.15rem;
-		font-size: 0.7rem;
+		font-size: var(--font-size-caption);
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.filter-menu .custom-row {
@@ -209,7 +209,7 @@
 	.filter-menu .custom-row .icon {
 		width: auto;
 		padding: 0.5rem 0.4rem;
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 	}
 
 	.filter-menu .divider {

@@ -8,14 +8,18 @@
 	import { formatProgressBackup, parseProgressBackup } from '#lib/storage/progressBackup.ts';
 	import type { ComicBook, FileSystemItem, LinkedComic } from '../../types/comic';
 	import { setComic, setLoading, setError, clearError } from '#lib/store/session.ts';
-	import { inspectComic, openImportedComic } from '#lib/services/comicProcessor.ts';
+	import {
+		COVER_THUMBNAIL_VERSION,
+		inspectComic,
+		openImportedComic,
+		prepareLinkedComic
+	} from '#lib/services/comicProcessor.ts';
 	import { logger } from '#lib/services/logger.ts';
 	import {
 		directoryService,
 		type DirectoryFile,
 		type LinkedFolder
 	} from '#lib/services/directoryService.ts';
-	import { calculateHash } from '#lib/utils/hash.ts';
 	import { formatBytes, titleFromFileName } from '#lib/utils/format.ts';
 	import AppBar from '#lib/ui/AppBar.svelte';
 	import SiteFooter from '#lib/ui/SiteFooter.svelte';
@@ -149,10 +153,12 @@
 					continue;
 				}
 				signal.throwIfAborted();
+				const unchanged = comic.size === file.size && comic.lastModified === file.lastModified;
 				if (
-					comic.totalPages &&
-					comic.size === file.size &&
-					comic.lastModified === file.lastModified
+					unchanged &&
+					comic.thumbnail &&
+					comic.thumbnailVersion === COVER_THUMBNAIL_VERSION &&
+					comic.seriesMetadata !== undefined
 				)
 					continue;
 				const updated: LinkedComic = {
@@ -160,18 +166,30 @@
 					path: comic.path,
 					name: file.name,
 					size: file.size,
-					lastModified: file.lastModified
+					lastModified: file.lastModified,
+					thumbnail: unchanged ? comic.thumbnail : undefined,
+					thumbnailVersion: unchanged ? comic.thumbnailVersion : undefined,
+					totalPages: unchanged ? comic.totalPages : undefined,
+					seriesMetadata: unchanged ? comic.seriesMetadata : undefined
 				};
 				try {
-					const { thumbnail, pages } = await inspectComic(file, true, signal);
-					updated.thumbnail = thumbnail;
+					const { thumbnail, pages, seriesMetadata } = await inspectComic(
+						file,
+						!updated.thumbnail || updated.thumbnailVersion !== COVER_THUMBNAIL_VERSION,
+						signal
+					);
+					if (thumbnail) {
+						updated.thumbnail = thumbnail;
+						updated.thumbnailVersion = COVER_THUMBNAIL_VERSION;
+					}
 					updated.totalPages = pages.length;
+					updated.seriesMetadata ??= seriesMetadata;
 				} catch (error) {
 					signal.throwIfAborted();
 					logger.warn('Library', 'Failed to index a linked comic cover', error);
 				}
 				signal.throwIfAborted();
-				const saved = await comicStorage.saveLinkedCover(comic, updated);
+				const saved = await comicStorage.saveLinkedComic(comic, updated);
 				signal.throwIfAborted();
 				if (saved) covers.set(saved.path, saved);
 			}
@@ -311,40 +329,8 @@
 		setLoading(true, 'Opening local comic…');
 		try {
 			const source = await file.getFile();
-			const contentHash = await calculateHash(source);
-			// Identical bytes can resume after a rename. Changed files get their own cache and progress.
-			const id = 'local:' + contentHash;
-			let comic = await comicStorage.getComicMetadata(id);
-			if (!comic?.pages?.length) {
-				const saved = covers.get(file.path);
-				const cover =
-					saved?.size === source.size && saved.lastModified === source.lastModified
-						? saved.thumbnail
-						: undefined;
-				const { pages, thumbnail } = await inspectComic(source, !cover);
-				comic = await comicStorage.getOrCreateComicMetadata({
-					id,
-					contentHash,
-					title: titleFromFileName(file.name),
-					filename: file.name,
-					pages,
-					currentPage: 0,
-					totalPages: pages.length,
-					coverThumbnail: cover ?? thumbnail
-				});
-			}
-			await comicStorage.updateLastAccessed(id, {
-				linkedSource: {
-					folderId: comicEntry.folderId,
-					path: comicEntry.path,
-					size: source.size,
-					lastModified: source.lastModified
-				}
-			});
-			setComic(
-				{ ...comic, filename: file.name, title: titleFromFileName(file.name), contentHash },
-				source
-			);
+			const comic = await prepareLinkedComic(source, comicEntry, covers.get(file.path));
+			setComic(comic, source);
 			await goto(resolve('/reader'), { state: { readerLibraryFragment: libraryFragment } });
 		} catch (error) {
 			logger.error('Library', 'Failed to open linked comic', error);
@@ -697,6 +683,8 @@
 				<CoverCard
 					title={item.metadata?.title ?? titleFromFileName(item.name)}
 					thumbnail={item.thumbnail}
+					thumbnailVersion={item.thumbnailVersion}
+					coverSource={{ kind: 'imported', id: item.id }}
 					index={i + 1}
 					meta={itemMeta(item)}
 					progress={itemProgress(item)}
@@ -709,22 +697,30 @@
 </section>
 
 <details class="progress-backup">
-	<summary>Reading progress backup</summary>
-	<p>
-		Export your place in each comic. Restore a backup to resume when you reopen the same archives.
-	</p>
-	<div class="actions">
-		<button type="button" class="btn btn-secondary" onclick={exportProgress} disabled={backupBusy}>
-			Export progress
-		</button>
-		<button
-			type="button"
-			class="btn btn-secondary"
-			onclick={() => backupInput?.click()}
-			disabled={backupBusy}
-		>
-			Restore progress
-		</button>
+	<summary class="btn btn-secondary">Reading progress backup</summary>
+	<div class="backup-content">
+		<p>
+			Export your place in each comic. Restore a backup to resume when you reopen the same archives.
+		</p>
+		<div class="actions">
+			<button
+				type="button"
+				class="btn btn-secondary"
+				onclick={exportProgress}
+				disabled={backupBusy}
+			>
+				Export progress
+			</button>
+			<button
+				type="button"
+				class="btn btn-secondary"
+				onclick={() => backupInput?.click()}
+				disabled={backupBusy}
+			>
+				Restore progress
+			</button>
+		</div>
+		{#if backupMessage}<p role="status">{backupMessage}</p>{/if}
 	</div>
 	<input
 		bind:this={backupInput}
@@ -733,7 +729,6 @@
 		hidden
 		onchange={restoreProgress}
 	/>
-	{#if backupMessage}<p role="status">{backupMessage}</p>{/if}
 </details>
 
 <SiteFooter />
@@ -774,7 +769,7 @@
 
 	.lib-sub {
 		padding-top: 16px;
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 		color: var(--color-text-secondary);
 	}
 
@@ -809,7 +804,7 @@
 
 	.comic-count {
 		color: var(--color-text-secondary);
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 	}
 
 	.breadcrumbs,
@@ -853,13 +848,36 @@
 		padding: 12px 0 18px;
 		color: var(--color-text-secondary);
 		border-top: 1px solid var(--color-border);
-		font-size: 0.88rem;
+		font-size: var(--font-size-small);
 	}
 
 	.progress-backup summary {
-		color: var(--color-text-main);
-		cursor: pointer;
-		font-weight: 600;
+		list-style: none;
+		min-height: 44px;
+	}
+
+	.progress-backup summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.progress-backup summary::after {
+		content: '';
+		width: 0.45rem;
+		height: 0.45rem;
+		margin-inline-start: 0.35rem;
+		border-inline-end: 1px solid currentColor;
+		border-block-end: 1px solid currentColor;
+		transform: translateY(-0.15rem) rotate(45deg);
+	}
+
+	.progress-backup[open] summary::after {
+		transform: translateY(0.1rem) rotate(225deg);
+	}
+
+	.backup-content {
+		display: grid;
+		gap: 0.65rem;
+		margin-top: 0.8rem;
 	}
 
 	@media (max-width: 1100px) {

@@ -3,6 +3,19 @@
 	import AppBar from '#lib/ui/AppBar.svelte';
 	import PageSeo from '#lib/ui/PageSeo.svelte';
 	import SiteFooter from '#lib/ui/SiteFooter.svelte';
+	import featureList from '../../../docs/features.md?raw';
+
+	const features = featureList
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith('|') && line.endsWith('|'))
+		.slice(2)
+		.map((line) =>
+			line
+				.slice(1, -1)
+				.split('|')
+				.map((cell) => cell.trim())
+		);
 </script>
 
 <PageSeo path="/faq" />
@@ -24,6 +37,7 @@
 		<a href="#opening-comics">Opening comics</a>
 		<a href="#comic-library">Comic library</a>
 		<a href="#reading-offline">Reading offline</a>
+		<a href="#features">Features</a>
 	</nav>
 
 	<section aria-labelledby="opening-comics">
@@ -72,9 +86,9 @@
 
 		<h3>How do I back up my reading progress?</h3>
 		<p>
-			Open the Library and expand <strong>Reading progress backup</strong> to export a file. To restore
-			it, choose that backup in the Library. Keep your comic archives handy so you can reopen the matching
-			books after restoring.
+			At the bottom of the Library, open <strong>Reading progress backup</strong> and choose
+			<strong>Export progress</strong>. To load the file again, choose
+			<strong>Restore progress</strong> and reopen the same comic archives.
 		</p>
 	</section>
 
@@ -90,11 +104,32 @@
 
 		<h3>Can I read two comic pages side by side?</h3>
 		<p>
-			Choose <strong>Double page</strong> in the reader's <strong>Page layout</strong>
-			menu. On phones, open <strong>View</strong> first. You can also choose
-			<strong>Single page</strong> or switch to <strong>Scroll mode</strong> for continuous reading.
+			Open <strong>View options</strong> and choose <strong>Pages</strong> under
+			<strong>Reading</strong>. Under <strong>Layout</strong>, choose <strong>Double</strong> for
+			two pages or <strong>Single</strong> for one. For continuous scrolling, choose
+			<strong>Scroll</strong> under <strong>Reading</strong>.
 		</p>
 	</section>
+
+	<details class="features" id="features">
+		<summary id="features-label">Features</summary>
+		<table aria-labelledby="features-label">
+			<thead>
+				<tr>
+					<th scope="col">Feature</th>
+					<th scope="col">What it does</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each features as [feature, description] (feature)}
+					<tr>
+						<th scope="row">{feature}</th>
+						<td>{description}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</details>
 </article>
 
 <SiteFooter />
@@ -150,7 +185,8 @@
 		text-underline-offset: 0.18em;
 	}
 
-	section {
+	section,
+	.features {
 		margin-top: 2.8rem;
 	}
 
@@ -168,6 +204,44 @@
 
 	p {
 		margin: 0 0 0.9rem;
+		color: var(--color-text-secondary);
+	}
+
+	.features summary {
+		width: fit-content;
+		padding-block: 0.35rem;
+		font-size: 1.6rem;
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	table {
+		width: 100%;
+		margin-top: 0.65rem;
+		border-collapse: collapse;
+		border-block: 1px solid var(--color-border);
+		font-size: 0.95rem;
+		text-align: left;
+	}
+
+	th,
+	td {
+		padding: 0.65rem clamp(0.55rem, 3vw, 1rem);
+		border-bottom: 1px solid var(--color-border);
+		vertical-align: top;
+	}
+
+	thead,
+	tbody tr:nth-child(even) {
+		background: var(--color-bg-surface);
+	}
+
+	tbody th {
+		width: 32%;
+		font-weight: 650;
+	}
+
+	td {
 		color: var(--color-text-secondary);
 	}
 </style>

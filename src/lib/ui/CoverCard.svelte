@@ -1,10 +1,13 @@
 <script lang="ts">
 	import ActionMenu, { type MenuAction } from '#lib/ui/ActionMenu.svelte';
 	import CoverArt from '#lib/ui/CoverArt.svelte';
+	import type { CoverSource } from '#lib/services/comicProcessor.ts';
 
 	let {
 		title,
 		thumbnail,
+		thumbnailVersion,
+		coverSource,
 		index,
 		meta,
 		progress,
@@ -13,6 +16,8 @@
 	}: {
 		title: string;
 		thumbnail?: string;
+		thumbnailVersion?: number;
+		coverSource?: CoverSource;
 		index?: number;
 		meta?: string;
 		progress?: number;
@@ -37,7 +42,7 @@
 	onkeydown={handleKeydown}
 >
 	<div class="cover">
-		<CoverArt {title} {thumbnail} {index} />
+		<CoverArt {title} {thumbnail} {thumbnailVersion} {coverSource} {index} />
 		{#if actions?.length}
 			<div class="menu">
 				<ActionMenu {actions} />
@@ -121,7 +126,7 @@
 	.t {
 		margin-top: 10px;
 		font-family: var(--font-base);
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 		font-weight: 650;
 		white-space: nowrap;
 		overflow: hidden;
@@ -132,7 +137,7 @@
 	.m {
 		margin-top: 3px;
 		font-family: var(--font-base);
-		font-size: 0.66rem;
-		color: var(--color-text-muted);
+		font-size: var(--font-size-caption);
+		color: var(--color-text-secondary);
 	}
 </style>

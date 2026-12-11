@@ -249,7 +249,7 @@
 	}
 
 	.name-field span {
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 		color: var(--color-text-secondary);
 	}
 

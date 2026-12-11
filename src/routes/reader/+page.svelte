@@ -4,36 +4,65 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
-	import { currentComic, currentFile, currentPageIndex } from '#lib/store/session.ts';
+	import {
+		currentComic,
+		currentFile,
+		currentPageIndex,
+		setComic,
+		viewSettings
+	} from '#lib/store/session.ts';
 	import ArchiveManager from '#lib/archive/archiveManager.ts';
 	import ReaderShell from '#lib/ui/ReaderShell.svelte';
 	import { comicStorage } from '#lib/storage/comicStorage.ts';
 	import { logger } from '#lib/services/logger.ts';
-	import { createThumbnail } from '#lib/services/comicProcessor.ts';
+	import {
+		createReadingPreview,
+		createThumbnail,
+		findNextLinkedComic,
+		prepareLinkedComic,
+		readSeriesMetadata,
+		READING_PREVIEW_VERSION
+	} from '#lib/services/comicProcessor.ts';
+	import { directoryService } from '#lib/services/directoryService.ts';
 	import { calculateHash } from '#lib/utils/hash.ts';
-	import type { ComicBook } from '../../types/comic.js';
+	import { readerSettings } from '#lib/reader/readerSettings.ts';
+	import type { SpreadAlignment } from '#lib/reader/pageLayout.ts';
+	import type { ComicBook, ComicSeriesMetadata } from '../../types/comic.js';
 
 	let comic = $state.raw<ComicBook | null>(null);
 	let libraryComic = $derived(comic?.id.startsWith('local:') ?? false);
 	let returnRoute = $derived.by(() => {
+		if (page.state.readerReturnToBookmarks) return '/bookmarks' as const;
 		if (!libraryComic || page.state.readerReturnHome) return '/' as const;
 		const fragment = page.state.readerLibraryFragment;
 		return fragment?.startsWith('#')
 			? (`/library#${fragment.slice(1)}` as const)
 			: ('/library' as const);
 	});
+	let returnLabel = $derived(
+		returnRoute === '/bookmarks'
+			? 'Back to Bookmarks'
+			: returnRoute === '/'
+				? 'Go Home'
+				: 'Back to Library'
+	);
 	let status = $state<'loading' | 'ready' | 'failed'>('loading');
 	let failureMessage = $state('');
 	let replacementInput = $state<HTMLInputElement>();
+	let nextIssue = $state.raw<Awaited<ReturnType<typeof findNextLinkedComic>>>();
+	let nextIssueScan: AbortController | undefined;
+	let openingNextIssue = $state(false);
+	let nextIssueError = $state('');
 	let file: File | null = null;
 	let archiveManager: ArchiveManager | undefined;
 	let openAttempt = 0;
 	let unsubscribePage: (() => void) | undefined;
 	let latestProgressWrite = Promise.resolve();
 	let exitThumbnailSaved = false;
+	type PageBlob = { blob: Blob; needsCaching: boolean };
 	// In-flight extraction promises are only read by other extraction requests.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const pendingPages = new Map<number, Promise<Blob>>();
+	const pendingPages = new Map<number, Promise<PageBlob>>();
 
 	onMount(() => {
 		comic = get(currentComic);
@@ -49,6 +78,7 @@
 
 	onDestroy(() => {
 		openAttempt++;
+		nextIssueScan?.abort();
 		unsubscribePage?.();
 		if (!exitThumbnailSaved) void saveReadingThumbnail();
 		archiveManager?.cleanup();
@@ -63,6 +93,9 @@
 		const attempt = ++openAttempt;
 		status = 'loading';
 		failureMessage = '';
+		nextIssueScan?.abort();
+		nextIssue = undefined;
+		nextIssueError = '';
 		unsubscribePage?.();
 		unsubscribePage = undefined;
 		archiveManager?.cleanup();
@@ -89,6 +122,21 @@
 			manager = new ArchiveManager();
 			archiveManager = manager;
 			const pages = await manager.openArchive(source);
+			const [contentHash, seriesMetadata] = await Promise.all([
+				selectedComic.contentHash ?? calculateHash(source),
+				readSeriesMetadata(manager)
+			]);
+			const [alignment] = await Promise.all([
+				comicStorage
+					.getSetting<SpreadAlignment>('readerAlignment:' + contentHash)
+					.catch((error) => {
+						logger.warn('Reader', 'Could not load spread alignment', error);
+						return null;
+					}),
+				readerSettings.init().catch((error) => {
+					logger.warn('Reader', 'Could not load global reader defaults', error);
+				})
+			]);
 			if (attempt !== openAttempt) return;
 
 			const savedPage = get(currentPageIndex);
@@ -97,12 +145,14 @@
 				: 0;
 			const openedComic = {
 				...selectedComic,
+				contentHash,
 				pages,
 				totalPages: pages.length,
 				currentPage: pageIndex
 			};
 
 			comic = openedComic;
+			viewSettings.update((s) => ({ ...s, spreadAlignment: alignment ?? 'paired' }));
 			file = source;
 			currentFile.set(source);
 			currentPageIndex.set(pageIndex);
@@ -113,6 +163,7 @@
 					.updateProgress(openedComic.id, index, openedComic.totalPages)
 					.catch((error) => logger.error('Reader', 'Failed to save reading position', error));
 			});
+			void loadNextIssue(openedComic, seriesMetadata);
 		} catch (error) {
 			manager?.cleanup();
 			if (attempt !== openAttempt) return;
@@ -120,6 +171,61 @@
 			logger.error('Reader', 'Failed to load archive', error);
 			failureMessage = error instanceof Error ? error.message : 'The archive could not be opened.';
 			status = 'failed';
+		}
+	}
+
+	async function loadNextIssue(
+		openedComic: ComicBook,
+		metadata: ComicSeriesMetadata | null | undefined
+	) {
+		if (!openedComic.linkedSource) return;
+		const scan = new AbortController();
+		nextIssueScan = scan;
+		try {
+			const result = await findNextLinkedComic(openedComic, metadata, scan.signal);
+			if (!scan.signal.aborted) nextIssue = result;
+		} catch (error) {
+			if (!scan.signal.aborted) {
+				logger.warn('Reader', 'Could not load the next issue from the linked folder', error);
+			}
+		}
+	}
+
+	async function openNextIssue() {
+		const entry = nextIssue?.entry;
+		if (!entry || !comic || openingNextIssue) return;
+
+		const attempt = openAttempt;
+		openingNextIssue = true;
+		nextIssueError = '';
+		try {
+			const folder = await directoryService.getFolder();
+			if (folder?.id !== entry.folderId) throw new Error('Reconnect the linked folder in Library.');
+			const source = await directoryService.getComicFile(folder, entry.path);
+			if (!source) throw new Error('This issue is missing. Refresh the linked folder in Library.');
+			const nextComic = await prepareLinkedComic(source, entry);
+			if (attempt !== openAttempt || exitThumbnailSaved) return;
+
+			currentPageIndex.set(comic.totalPages - 1);
+			await saveReadingThumbnail();
+			if (attempt !== openAttempt || exitThumbnailSaved) return;
+			unsubscribePage?.();
+			unsubscribePage = undefined;
+			comic = nextComic;
+			file = source;
+			setComic(nextComic, source);
+			await loadArchive();
+		} catch (error) {
+			if (attempt !== openAttempt) return;
+			logger.warn('Reader', 'Could not open the next issue', error);
+			nextIssueError =
+				error instanceof DOMException && error.name === 'NotAllowedError'
+					? 'Reconnect the linked folder in Library.'
+					: error instanceof Error
+						? error.message
+						: 'Could not open the next issue.';
+		} finally {
+			openingNextIssue = false;
 		}
 	}
 
@@ -134,14 +240,14 @@
 			await latestProgressWrite;
 			const blob = loadedBlob ?? (libraryComic ? null : await comicStorage.getPageBlob(id, index));
 			if (!blob) return;
-			const thumbnail = await createThumbnail(blob, 640, 960);
-			await comicStorage.saveProgressThumbnail(id, index, thumbnail);
+			const thumbnail = await createReadingPreview(blob);
+			await comicStorage.saveProgressThumbnail(id, index, thumbnail, READING_PREVIEW_VERSION);
 		} catch (error) {
 			logger.warn('Reader', 'Failed to save last-read page thumbnail', error);
 		}
 	}
 
-	function onExtractPage(index: number): Promise<Blob> {
+	function getPageBlob(index: number): Promise<PageBlob> {
 		const manager = archiveManager;
 		const activeComic = comic;
 		if (!manager || !activeComic) {
@@ -158,34 +264,52 @@
 		return extraction;
 	}
 
-	async function extractPage(manager: ArchiveManager, activeComic: ComicBook, index: number) {
+	async function extractPage(
+		manager: ArchiveManager,
+		activeComic: ComicBook,
+		index: number
+	): Promise<PageBlob> {
 		const page = activeComic.pages[index];
 		if (!page) throw new Error('Comic page not found.');
-		if (page.blob) return page.blob;
+		if (page.blob) return { blob: page.blob, needsCaching: false };
 
 		const cachePages = !activeComic.id.startsWith('local:');
 		if (cachePages) {
 			try {
 				const cachedBlob = await comicStorage.getPageBlob(activeComic.id, index);
-				if (cachedBlob) return cachedBlob;
+				if (cachedBlob) return { blob: cachedBlob, needsCaching: false };
 			} catch (error) {
 				logger.warn('Reader', 'Failed to get cached page', error);
 			}
 		}
 
 		if (manager !== archiveManager) throw new Error('The comic archive is closed.');
-		await manager.loadPage(page);
-		if (!page.blob) throw new Error('Failed to extract the comic page.');
+		return { blob: await manager.extractPage(page), needsCaching: cachePages };
+	}
 
-		if (cachePages) {
+	async function onExtractPage(index: number): Promise<Blob> {
+		const activeComic = comic;
+		const { blob, needsCaching } = await getPageBlob(index);
+		if (!activeComic || activeComic !== comic) return blob;
+
+		const page = activeComic.pages[index];
+		if (page.blob) return page.blob;
+		page.blob = blob;
+
+		if (needsCaching) {
 			try {
-				await comicStorage.savePageBlob(activeComic.id, index, page.blob);
+				await comicStorage.savePageBlob(activeComic.id, index, blob);
 			} catch (error) {
 				logger.warn('Reader', 'Failed to cache page', error);
 			}
 		}
 
-		return page.blob;
+		return blob;
+	}
+
+	async function onLoadThumbnail(index: number) {
+		const { blob } = await getPageBlob(index);
+		return createThumbnail(blob, 256, 320, 0.86);
 	}
 
 	function handleFileReload(event: Event) {
@@ -208,7 +332,16 @@
 </svelte:head>
 
 {#if comic && status === 'ready'}
-	<ReaderShell {comic} {onExtractPage} onExit={exitReader} />
+	<ReaderShell
+		{comic}
+		nextIssueLabel={nextIssue?.label}
+		{openingNextIssue}
+		{nextIssueError}
+		onOpenNextIssue={openNextIssue}
+		{onExtractPage}
+		{onLoadThumbnail}
+		onExit={exitReader}
+	/>
 {:else}
 	<div class="reader-state">
 		<section class="state-panel">
@@ -221,7 +354,7 @@
 					<p>Opening {comic.title}…</p>
 				</div>
 				<a class="btn btn-secondary" href={resolve(returnRoute)}>
-					{returnRoute === '/' ? 'Go Home' : 'Back to Library'}
+					{returnLabel}
 				</a>
 			{:else}
 				<h1>Couldn’t open this comic</h1>
@@ -232,7 +365,7 @@
 						Choose archive
 					</button>
 					<a class="btn btn-secondary" href={resolve(returnRoute)}>
-						{returnRoute === '/' ? 'Go Home' : 'Back to Library'}
+						{returnLabel}
 					</a>
 				</div>
 				<input type="file" hidden bind:this={replacementInput} onchange={handleFileReload} />

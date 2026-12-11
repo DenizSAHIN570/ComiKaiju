@@ -83,7 +83,7 @@
 		gap: 4px 12px;
 		padding: 10px 0;
 		border-bottom: 1px solid var(--color-border);
-		font-size: 0.88rem;
+		font-size: var(--font-size-small);
 	}
 
 	.name {

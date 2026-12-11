@@ -24,4 +24,20 @@ describe('paged reader layout', () => {
 		expect(getPageTurn(2, 5, 'double', 1)).toBe(4);
 		expect(getPageTurn(2, 5, 'single', 1)).toBe(3);
 	});
+
+	it('shows the cover alone and preserves the selected page when shifting', () => {
+		expect(getPageRange(0, 6, 'double', 'cover-alone')).toEqual({ first: 0, last: 0 });
+		expect(getPageRange(2, 6, 'double', 'cover-alone')).toEqual({ first: 1, last: 2 });
+		expect(getPageRange(2, 6, 'double', 'paired')).toEqual({ first: 2, last: 3 });
+		expect(getPageRange(5, 6, 'double', 'cover-alone')).toEqual({ first: 5, last: 5 });
+		expect(getPageRange(2, 6, 'single', 'cover-alone')).toEqual({ first: 2, last: 2 });
+	});
+
+	it('turns through the shifted spreads and both loose pages', () => {
+		expect(getPageTurn(0, 6, 'double', 1, 'cover-alone')).toBe(2);
+		expect(getPageTurn(1, 6, 'double', -1, 'cover-alone')).toBe(0);
+		expect(getPageTurn(4, 6, 'double', 1, 'cover-alone')).toBe(5);
+		expect(getPageTurn(5, 6, 'double', -1, 'cover-alone')).toBe(4);
+		expect(getPageTurn(5, 6, 'double', 1, 'cover-alone')).toBeNull();
+	});
 });

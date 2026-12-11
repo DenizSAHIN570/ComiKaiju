@@ -9,7 +9,7 @@
 		onadd,
 		onsearch
 	}: {
-		active?: 'home' | 'library' | 'settings' | 'faq';
+		active?: 'home' | 'library' | 'bookmarks' | 'settings' | 'faq';
 		/** Hidden when the library is empty and no folder is synced. */
 		showLibrary?: boolean;
 		onadd?: () => void;
@@ -42,20 +42,21 @@
 <style>
 	.mast {
 		display: grid;
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		align-items: center;
-		padding: 10px 30px 8px;
+		padding: 9px 30px;
 	}
 
 	.nav {
 		display: flex;
 		align-items: center;
-		gap: 24px;
+		flex-wrap: wrap;
+		gap: 0.3rem clamp(0.5rem, 2vw, 1.5rem);
 		font-family: var(--font-base);
-		font-size: 0.72rem;
-		letter-spacing: 0.12em;
+		font-size: var(--font-size-small);
+		font-weight: 650;
+		letter-spacing: 0.065em;
 		text-transform: uppercase;
-		color: var(--color-text-secondary);
 	}
 
 	.nav.right {
@@ -64,7 +65,7 @@
 
 	.nav a,
 	.nav button {
-		color: var(--color-text-secondary);
+		color: var(--color-text-main);
 		text-decoration: none;
 		background: transparent;
 		border: none;
@@ -76,20 +77,22 @@
 	}
 
 	.nav a.active {
-		color: var(--color-text-main);
+		position: relative;
 	}
 
 	.nav a.active::after {
 		content: '';
-		display: block;
+		position: absolute;
+		inset: auto 0 -4px;
 		height: 2px;
 		background: var(--color-primary);
-		margin-top: 5px;
 	}
 
 	.word {
 		display: flex;
 		align-items: center;
+		border-radius: var(--radius);
+		overflow: hidden;
 		text-decoration: none;
 	}
 
@@ -97,5 +100,19 @@
 		height: 1px;
 		background: var(--color-border);
 		margin: 0 30px;
+	}
+
+	@media (max-width: 560px) {
+		.mast {
+			padding-inline: clamp(0.65rem, 3vw, 1rem);
+		}
+
+		.rule {
+			margin-inline: clamp(0.65rem, 3vw, 1rem);
+		}
+
+		.nav {
+			letter-spacing: 0.04em;
+		}
 	}
 </style>

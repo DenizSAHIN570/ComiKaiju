@@ -3,6 +3,7 @@ declare global {
 		interface PageState {
 			readerLibraryFragment?: string;
 			readerReturnHome?: boolean;
+			readerReturnToBookmarks?: boolean;
 			libraryFragment?: string;
 		}
 	}

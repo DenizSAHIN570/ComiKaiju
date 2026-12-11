@@ -573,11 +573,12 @@
 	}
 
 	.storage-widget {
-		width: 208px;
+		width: min(100%, 16rem);
 	}
 
 	.storage-stats {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 10px;
@@ -585,15 +586,15 @@
 	}
 
 	.storage-label {
-		font-size: 0.62rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.16em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	.storage-numbers {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.68rem;
+		font-size: var(--font-size-caption);
 		color: var(--color-text-secondary);
 	}
 
@@ -630,7 +631,7 @@
 		border-left: 2px solid transparent;
 		background: transparent;
 		font-family: var(--font-base);
-		font-size: 0.78rem;
+		font-size: var(--font-size-small);
 		letter-spacing: 0.04em;
 		color: var(--color-text-secondary);
 		cursor: pointer;
@@ -663,7 +664,7 @@
 	.shead p {
 		margin: 0;
 		color: var(--color-text-secondary);
-		font-size: 0.86rem;
+		font-size: var(--font-size-small);
 		max-width: 40rem;
 	}
 
@@ -716,15 +717,15 @@
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 15%, transparent);
 	}
 	.chip .nm {
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 		font-weight: 600;
 	}
 	.chip .tg {
 		font-family: var(--font-base);
-		font-size: 0.6rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 	}
 
 	/* Inline editor */
@@ -742,6 +743,7 @@
 	}
 	.name-input {
 		flex: 1;
+		min-width: 0;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
 		border-radius: var(--radius);
@@ -764,7 +766,7 @@
 		padding: 9px 16px;
 		color: var(--color-text-secondary);
 		font-family: var(--font-base);
-		font-size: 0.78rem;
+		font-size: var(--font-size-small);
 		cursor: pointer;
 	}
 	.modetabs button:first-child {
@@ -781,10 +783,10 @@
 	}
 	.gt {
 		font-family: var(--font-base);
-		font-size: 0.65rem;
+		font-size: var(--font-size-caption);
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		margin-bottom: 8px;
 	}
 	.pick {
@@ -796,7 +798,7 @@
 	.pick .pl {
 		flex: 1;
 		color: var(--color-text-secondary);
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 	}
 	.pick .col-input {
 		width: 26px;
@@ -815,7 +817,7 @@
 		padding: 6px 8px;
 		color: var(--color-text-main);
 		font-family: var(--font-base);
-		font-size: 0.72rem;
+		font-size: var(--font-size-caption);
 	}
 	.fontrow {
 		margin-top: 20px;
@@ -839,11 +841,12 @@
 	}
 	.err {
 		color: var(--color-status-error);
-		font-size: 0.85rem;
+		font-size: var(--font-size-small);
 		margin: 0.75rem 0 0;
 	}
 	.eactions {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 10px;
 		margin-top: 20px;
@@ -857,10 +860,10 @@
 	/* Reader + filters shared */
 	.glabel {
 		font-family: var(--font-base);
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
-		color: var(--color-text-muted);
+		color: var(--color-text-secondary);
 		margin: 26px 0 12px;
 	}
 	.glabel:first-of-type {
@@ -918,11 +921,11 @@
 	.rl {
 		color: var(--color-text-main);
 		font-weight: 600;
-		font-size: 0.88rem;
+		font-size: var(--font-size-small);
 	}
 	.rd {
 		color: var(--color-text-secondary);
-		font-size: 0.8rem;
+		font-size: var(--font-size-small);
 	}
 	.segmented {
 		display: flex;
@@ -937,7 +940,7 @@
 		background: var(--color-bg-main);
 		color: var(--color-text-secondary);
 		font-family: var(--font-base);
-		font-size: 0.82rem;
+		font-size: var(--font-size-small);
 		cursor: pointer;
 	}
 	.segmented button.sel {
@@ -949,6 +952,7 @@
 	/* Filters */
 	.fhead {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 1rem;
@@ -970,11 +974,11 @@
 	.fcard .fn {
 		color: var(--color-text-main);
 		font-weight: 650;
-		font-size: 0.88rem;
+		font-size: var(--font-size-small);
 	}
 	.fcard .fd {
 		color: var(--color-text-secondary);
-		font-size: 0.76rem;
+		font-size: var(--font-size-caption);
 		margin-top: 3px;
 	}
 	.fcard .fa {
@@ -987,7 +991,7 @@
 		border: 0;
 		color: var(--color-text-secondary);
 		font-family: var(--font-base);
-		font-size: 0.78rem;
+		font-size: var(--font-size-small);
 		cursor: pointer;
 		padding: 0;
 	}
