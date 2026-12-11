@@ -429,7 +429,7 @@
 					{#if importError}<p class="err">{importError}</p>{/if}
 
 					<div class="eactions">
-						<button type="button" class="ghost-sm" onclick={() => importInput?.click()}>
+						<button type="button" class="btn btn-secondary" onclick={() => importInput?.click()}>
 							Import
 						</button>
 						<input
@@ -439,14 +439,18 @@
 							onchange={importFile}
 							hidden
 						/>
-						<button type="button" class="ghost-sm" onclick={exportTheme}>Export</button>
+						<button type="button" class="btn btn-secondary" onclick={exportTheme}>Export</button>
 						<span class="spacer"></span>
 						{#if isPreset}
 							{#if isOverridden}
-								<button type="button" class="danger" onclick={resetPreset}>Reset to default</button>
+								<button type="button" class="btn btn-danger" onclick={resetPreset}>
+									Reset to default
+								</button>
 							{/if}
 						{:else}
-							<button type="button" class="danger" onclick={deleteCustom}>Delete theme</button>
+							<button type="button" class="btn btn-danger" onclick={deleteCustom}>
+								Delete theme
+							</button>
 						{/if}
 					</div>
 				</div>
@@ -513,7 +517,9 @@
 						Manage your reusable image filters. Custom filters appear in the reader's filter menu.
 					</p>
 				</div>
-				<button type="button" class="btn-primary" onclick={createFilter}>+ Create filter</button>
+				<button type="button" class="btn btn-primary" onclick={createFilter}>
+					+ Create filter
+				</button>
 			</div>
 
 			<h3 class="glabel">Presets</h3>
@@ -660,20 +666,8 @@
 		max-width: 40rem;
 	}
 
-	.btn-primary {
+	.fhead .btn {
 		flex-shrink: 0;
-		background: var(--color-primary);
-		border: 1px solid var(--color-primary);
-		border-radius: 3px;
-		color: var(--color-bg-main);
-		font-family: var(--font-base);
-		font-weight: 650;
-		font-size: 0.82rem;
-		padding: 9px 15px;
-		cursor: pointer;
-	}
-	.btn-primary:hover {
-		background: var(--color-primary-hover);
 	}
 
 	/* Theme chips */
@@ -689,7 +683,7 @@
 		gap: 9px;
 		padding: 8px 12px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		font-family: var(--font-base);
@@ -717,7 +711,7 @@
 	.chip .sw {
 		width: 11px;
 		height: 11px;
-		border-radius: 2px;
+		border-radius: var(--radius);
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 15%, transparent);
 	}
 	.chip .nm {
@@ -735,7 +729,7 @@
 	/* Inline editor */
 	.editor {
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-surface);
 		padding: 20px;
 	}
@@ -749,7 +743,7 @@
 		flex: 1;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		padding: 10px 12px;
 		color: var(--color-text-main);
 		font-family: var(--font-base);
@@ -759,7 +753,7 @@
 	.modetabs {
 		display: flex;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		overflow: hidden;
 	}
 	.modetabs button {
@@ -806,7 +800,7 @@
 	.pick .col-input {
 		width: 26px;
 		height: 22px;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		border: 1px solid var(--color-border);
 		background: transparent;
 		padding: 0;
@@ -816,7 +810,7 @@
 		width: 82px;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		padding: 6px 8px;
 		color: var(--color-text-main);
 		font-family: var(--font-base);
@@ -832,7 +826,7 @@
 		max-width: 280px;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		padding: 9px;
 		color: var(--color-text-main);
 		font-family: var(--font-base);
@@ -857,34 +851,6 @@
 	}
 	.spacer {
 		flex: 1;
-	}
-	.ghost-sm {
-		background: transparent;
-		border: 1px solid var(--color-border);
-		border-radius: 3px;
-		color: var(--color-text-secondary);
-		font-family: var(--font-base);
-		font-size: 0.8rem;
-		padding: 8px 14px;
-		cursor: pointer;
-	}
-	.ghost-sm:hover {
-		color: var(--color-text-main);
-		border-color: var(--color-text-secondary);
-	}
-	.danger {
-		background: transparent;
-		border: 1px solid var(--color-status-error);
-		border-radius: 3px;
-		color: var(--color-status-error);
-		font-family: var(--font-base);
-		font-size: 0.8rem;
-		padding: 8px 14px;
-		cursor: pointer;
-	}
-	.danger:hover {
-		background: var(--color-status-error);
-		color: var(--color-bg-main);
 	}
 
 	/* Reader + filters shared */
@@ -929,7 +895,7 @@
 		gap: 13px;
 		padding: 13px 15px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		cursor: pointer;
 		text-align: left;
@@ -966,7 +932,7 @@
 		flex: 1;
 		padding: 10px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		color: var(--color-text-secondary);
 		font-family: var(--font-base);
@@ -996,7 +962,7 @@
 	}
 	.fcard {
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		padding: 14px;
 	}

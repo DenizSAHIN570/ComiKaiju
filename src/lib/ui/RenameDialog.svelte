@@ -54,10 +54,10 @@
 			bind:value
 		/>
 		<div class="rename-actions">
-			<button type="button" class="rename-cancel" onclick={() => closeThen(onCancel)}>
+			<button type="button" class="btn btn-secondary" onclick={() => closeThen(onCancel)}>
 				Cancel
 			</button>
-			<button type="submit" class="rename-confirm" disabled={!canRename}>Rename</button>
+			<button type="submit" class="btn btn-primary" disabled={!canRename}>Rename</button>
 		</div>
 	</form>
 </dialog>
@@ -71,7 +71,7 @@
 	.rename-card {
 		background-color: var(--color-bg-surface);
 		color: var(--color-text-main);
-		border-radius: 12px;
+		border-radius: var(--radius);
 		padding: 1.5rem;
 		margin: auto;
 		width: min(420px, calc(100% - 32px));
@@ -102,7 +102,7 @@
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		border: 1px solid var(--color-border);
-		border-radius: 6px;
+		border-radius: var(--radius);
 		font: inherit;
 	}
 
@@ -116,31 +116,5 @@
 		justify-content: flex-end;
 		flex-wrap: wrap;
 		gap: 0.75rem;
-	}
-
-	.rename-cancel,
-	.rename-confirm {
-		padding: 0.5rem 1rem;
-		min-height: 44px;
-		border-radius: 6px;
-		border: none;
-		cursor: pointer;
-		font-weight: 500;
-	}
-
-	.rename-cancel {
-		background: transparent;
-		color: var(--color-text-main);
-		border: 1px solid var(--color-border);
-	}
-
-	.rename-confirm {
-		background: var(--color-primary);
-		color: var(--color-bg-main);
-	}
-
-	.rename-confirm:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
 	}
 </style>

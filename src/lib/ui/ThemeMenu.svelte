@@ -53,7 +53,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 0.5rem;
-		border-radius: 9999px;
+		border-radius: var(--radius);
 		color: var(--color-text-secondary);
 		background: transparent;
 		border: 1px solid var(--color-border);
@@ -80,7 +80,7 @@
 		min-width: 14rem;
 		background: var(--color-bg-surface);
 		border: 1px solid var(--color-border);
-		border-radius: 12px;
+		border-radius: var(--radius);
 		padding: 0.5rem;
 		box-shadow: 0 10px 30px color-mix(in srgb, #000 40%, transparent);
 	}
@@ -92,7 +92,7 @@
 	.modes button {
 		flex: 1;
 		padding: 0.35rem;
-		border-radius: 6px;
+		border-radius: var(--radius);
 		border: 1px solid var(--color-border);
 		background: transparent;
 		color: var(--color-text-secondary);
@@ -113,7 +113,7 @@
 	.row {
 		display: flex;
 		align-items: center;
-		border-radius: 6px;
+		border-radius: var(--radius);
 	}
 	.row.active {
 		background: var(--color-bg-secondary);

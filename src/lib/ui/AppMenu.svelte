@@ -163,7 +163,7 @@
 		width: 34px;
 		height: 34px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: transparent;
 		color: var(--color-text-main);
 		display: grid;
@@ -188,7 +188,7 @@
 		width: 264px;
 		background: var(--color-bg-main);
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		box-shadow: 0 10px 28px -12px color-mix(in srgb, var(--color-text-main) 20%, transparent);
 		overflow: hidden;
 		z-index: 20;
@@ -221,7 +221,7 @@
 		display: flex;
 		margin: 0 16px 12px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		overflow: hidden;
 	}
 	.seg button {
@@ -256,7 +256,7 @@
 		align-items: center;
 		gap: 10px;
 		padding: 9px 8px;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		cursor: pointer;
 		width: 100%;
 		background: transparent;
@@ -277,7 +277,7 @@
 	.sw {
 		width: 12px;
 		height: 12px;
-		border-radius: 2px;
+		border-radius: var(--radius);
 		border: 1px solid color-mix(in srgb, var(--color-text-main) 12%, transparent);
 	}
 	.theme .nm {
@@ -317,6 +317,7 @@
 		width: 100%;
 		background: transparent;
 		border: none;
+		border-radius: var(--radius);
 		text-align: left;
 		font-family: var(--font-base);
 	}

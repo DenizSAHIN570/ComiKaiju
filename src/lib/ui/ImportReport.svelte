@@ -24,7 +24,7 @@
 	{#if $batchImportResults}
 		<header>
 			<h2 id="import-report-title">Import results</h2>
-			<button type="button" onclick={dismiss}>Done</button>
+			<button type="button" class="btn btn-secondary" onclick={dismiss}>Done</button>
 		</header>
 		<ul>
 			{#each $batchImportResults as result (result)}
@@ -47,7 +47,7 @@
 		margin: auto;
 		padding: 0;
 		border: 1px solid var(--color-border);
-		border-radius: 8px;
+		border-radius: var(--radius);
 		color: var(--color-text-main);
 		background: var(--color-bg-surface);
 	}
@@ -70,16 +70,6 @@
 
 	h2 {
 		font-size: 1.15rem;
-	}
-
-	button {
-		min-height: 44px;
-		padding: 0 16px;
-		border: 1px solid var(--color-border);
-		border-radius: 6px;
-		color: var(--color-text-main);
-		background: var(--color-bg-secondary);
-		cursor: pointer;
 	}
 
 	ul {

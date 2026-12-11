@@ -68,8 +68,8 @@
 		<div class="c-sub">{subLine}</div>
 		<div class="c-line"><i style="width:{progressPercent}%"></i></div>
 		<div class="c-cta">
-			<button type="button" class="btn" onclick={() => onresume?.()}>▶ Resume</button>
-			<button type="button" class="btn ghost" onclick={() => onlibrary?.()}>Library</button>
+			<button type="button" class="btn btn-primary" onclick={() => onresume?.()}>▶ Resume</button>
+			<button type="button" class="btn btn-secondary" onclick={() => onlibrary?.()}>Library</button>
 		</div>
 	</div>
 </div>
@@ -114,6 +114,7 @@
 	.panel {
 		background: var(--color-bg-secondary);
 		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
 		position: relative;
 		overflow: hidden;
 	}
@@ -183,23 +184,5 @@
 		display: flex;
 		gap: 14px;
 		align-items: center;
-	}
-
-	.btn {
-		background: var(--color-primary);
-		color: var(--color-bg-main);
-		border: none;
-		border-radius: 3px;
-		padding: 11px 20px;
-		font-weight: 700;
-		font-size: 0.84rem;
-		font-family: var(--font-base);
-		cursor: pointer;
-	}
-
-	.btn.ghost {
-		background: transparent;
-		border: 1px solid var(--color-border);
-		color: var(--color-text-main);
 	}
 </style>

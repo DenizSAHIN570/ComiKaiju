@@ -182,7 +182,7 @@
 	.loading-content {
 		text-align: center;
 		padding: 2rem;
-		border-radius: 12px;
+		border-radius: var(--radius);
 		box-shadow:
 			0 10px 25px -5px color-mix(in srgb, var(--color-text-main) 10%, transparent),
 			0 8px 10px -6px color-mix(in srgb, var(--color-text-main) 10%, transparent);
@@ -214,7 +214,7 @@
 		width: 100%;
 		height: 6px;
 		background-color: var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		overflow: hidden;
 		margin-top: 0.75rem;
 	}
@@ -252,7 +252,7 @@
 		z-index: 10000;
 		width: 90%;
 		max-width: 400px;
-		border-radius: 6px;
+		border-radius: var(--radius);
 		box-shadow: 0 4px 6px color-mix(in srgb, var(--color-text-main) 10%, transparent);
 		animation: slideIn 0.3s ease-out;
 		overflow: hidden;

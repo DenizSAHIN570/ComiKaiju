@@ -184,11 +184,11 @@
 
 		<div class="actions">
 			{#if showApply}
-				<button on:click={applyFilter}>Apply</button>
+				<button class="btn btn-secondary" on:click={applyFilter}>Apply</button>
 			{/if}
-			<button on:click={save} class="primary">Save</button>
+			<button class="btn btn-primary" on:click={save}>Save</button>
 			{#if editingId}
-				<button on:click={remove} class="danger">Delete</button>
+				<button class="btn btn-danger" on:click={remove}>Delete</button>
 			{/if}
 		</div>
 	</div>
@@ -211,7 +211,7 @@
 
 	.filter-editor {
 		background: var(--color-bg-secondary);
-		border-radius: 12px;
+		border-radius: var(--radius);
 		padding: 1.5rem;
 		max-width: 500px;
 		width: 90%;
@@ -236,7 +236,7 @@
 		background: var(--color-border);
 		border: 1px solid var(--color-border);
 		color: var(--color-text-main);
-		border-radius: 4px;
+		border-radius: var(--radius);
 		cursor: pointer;
 		padding: 0.3rem 0.6rem;
 	}
@@ -255,7 +255,7 @@
 
 	.name-field input {
 		padding: 0.5rem;
-		border-radius: 6px;
+		border-radius: var(--radius);
 		border: 1px solid var(--color-border);
 		background: var(--color-bg-secondary);
 		color: var(--color-text-main);
@@ -289,7 +289,7 @@
 		-webkit-appearance: none;
 		appearance: none;
 		background: var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 	}
 
 	.parameter-row input[type='range']::-webkit-slider-thumb {
@@ -312,7 +312,7 @@
 	.preview-section {
 		background: var(--color-bg-secondary);
 		padding: 1rem;
-		border-radius: 8px;
+		border-radius: var(--radius);
 		margin-bottom: 1rem;
 		text-align: center;
 	}
@@ -326,7 +326,7 @@
 	.preview-section canvas {
 		width: 150px;
 		height: 150px;
-		border-radius: 4px;
+		border-radius: var(--radius);
 		image-rendering: pixelated;
 	}
 
@@ -337,31 +337,5 @@
 
 	.actions button {
 		flex: 1;
-		padding: 0.75rem;
-		border: none;
-		border-radius: 6px;
-		cursor: pointer;
-		font-size: 0.9rem;
-		font-weight: 600;
-		background: var(--color-border);
-		color: var(--color-text-main);
-	}
-
-	.actions button.primary {
-		background: var(--color-primary);
-		color: white;
-	}
-
-	.actions button.primary:hover {
-		background: var(--color-primary-hover);
-	}
-
-	.actions button.danger {
-		background: var(--color-status-error);
-		color: white;
-	}
-
-	.actions button.danger:hover {
-		background: color-mix(in srgb, var(--color-status-error) 85%, #000);
 	}
 </style>

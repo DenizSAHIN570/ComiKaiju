@@ -158,7 +158,7 @@
 		width: 26px;
 		height: 26px;
 		border: none;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: color-mix(in srgb, var(--color-text-main) 55%, transparent);
 		color: var(--color-bg-main);
 	}
@@ -172,7 +172,7 @@
 		align-self: stretch;
 		padding: 0 12px;
 		border: 1px solid var(--color-border);
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: transparent;
 		color: var(--color-text-secondary);
 	}
@@ -190,7 +190,7 @@
 		min-width: 9rem;
 		padding: 4px;
 		border: 1px solid var(--color-border);
-		border-radius: 4px;
+		border-radius: var(--radius);
 		background: var(--color-bg-main);
 		color: var(--color-text-main);
 		box-shadow: 0 8px 24px color-mix(in srgb, black 30%, transparent);
@@ -201,7 +201,7 @@
 		width: 100%;
 		padding: 8px 10px;
 		border: none;
-		border-radius: 3px;
+		border-radius: var(--radius);
 		background: transparent;
 		color: inherit;
 		font-family: var(--font-base);

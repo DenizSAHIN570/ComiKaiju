@@ -151,7 +151,7 @@
 					<div class="actions">
 						<button
 							type="button"
-							class="read"
+							class="btn btn-primary read"
 							onclick={(e) => {
 								e.stopPropagation();
 								onopen?.(comic.id);
@@ -309,14 +309,5 @@
 
 	.info .read {
 		flex: 1;
-		background: var(--color-primary);
-		color: var(--color-bg-main);
-		border: none;
-		border-radius: 3px;
-		padding: 10px;
-		font-weight: 700;
-		font-size: 0.8rem;
-		cursor: pointer;
-		font-family: var(--font-base);
 	}
 </style>
